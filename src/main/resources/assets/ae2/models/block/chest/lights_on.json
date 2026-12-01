@@ -15,7 +15,8 @@
           "uv": [0, 0, 16, 16],
           "rotation": 180,
           "texture": "#lights_bright",
-          "tintindex": 3
+          "tintindex": 3,
+          "forge_data": { "block_light": 15, "sky_light": 15 }
         }
       }
     },
@@ -28,7 +29,8 @@
           "uv": [0, 0, 16, 16],
           "rotation": 180,
           "texture": "#lights_medium",
-          "tintindex": 2
+          "tintindex": 2,
+          "forge_data": { "block_light": 15, "sky_light": 15 }
         }
       }
     },
@@ -41,7 +43,8 @@
           "uv": [0, 0, 16, 16],
           "rotation": 180,
           "texture": "#lights_dark",
-          "tintindex": 1
+          "tintindex": 1,
+          "forge_data": { "block_light": 15, "sky_light": 15 }
         }
       }
     }
