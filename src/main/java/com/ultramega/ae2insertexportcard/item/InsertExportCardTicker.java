@@ -225,38 +225,55 @@ public final class InsertExportCardTicker {
 
                     var fluidCap = itemInInventory.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
                     boolean acceptsFluid = fluidCap.isPresent();
-                    AEItemKey what = itemInInventory.isEmpty() ? null : AEItemKey.of(itemInInventory.getItem());
+                    AEItemKey what = itemInInventory.isEmpty() ? null : AEItemKey.of(itemInInventory);
                     if (!acceptsFluid && what != null
                             && !(fuzzyInstalled ? what.fuzzyEquals(filter.what(), fuzzyMode)
                                     : what.equals(filter.what()))) {
                         continue;
                     }
 
-                    AEKey toExportKey = fuzzyInstalled ? findFirstFuzzy(grid, filter.what(), fuzzyMode) : filter.what();
+                    AEKey toExportKey;
+                    if (!acceptsFluid && what != null) {
+                        toExportKey = what;
+                    } else {
+                        toExportKey = fuzzyInstalled ? findFirstFuzzy(grid, filter.what(), fuzzyMode) : filter.what();
+                    }
                     if (toExportKey == null) {
                         continue;
                     }
 
                     if (!acceptsFluid && toExportKey instanceof AEItemKey fuzzyItem) {
-                        int extractAmount = Math.min(itemInInventory.getMaxStackSize() - itemInInventory.getCount(),
-                                itemInInventory.getMaxStackSize());
                         int stackInteractionSize = speedInstalled ? 64 : 1;
-                        int size = Math.min(stackInteractionSize, extractAmount);
-                        if (size <= 0) {
+                        int maxStackSize = Math.min(fuzzyItem.getMaxStackSize(), playerInventory.getSlotLimit(j));
+                        int maxExtract = Math.min(stackInteractionSize, maxStackSize - itemInInventory.getCount());
+                        if (maxExtract <= 0) {
                             continue;
                         }
 
-                        long extracted = StorageHelper.poweredExtraction(powerSrc, storage, toExportKey, size, source,
-                                Actionable.MODULATE);
+                        ItemStack simulatedRemaining = playerInventory.insertItem(j, fuzzyItem.toStack(maxExtract),
+                                true);
+                        int canInsert = maxExtract - simulatedRemaining.getCount();
+                        if (canInsert <= 0) {
+                            continue;
+                        }
+
+                        long extracted = StorageHelper.poweredExtraction(powerSrc, storage, toExportKey, canInsert,
+                                source, Actionable.MODULATE);
                         if (extracted <= 0) {
                             if (craftingInstalled) {
-                                tryRequestCraft(stack, grid, level, filter.what(), size);
+                                tryRequestCraft(stack, grid, level, filter.what(), canInsert);
                             }
                             continue;
                         }
 
-                        playerInventory.insertItem(j, fuzzyItem.toStack((int) extracted), false);
-                        player.containerMenu.broadcastChanges();
+                        ItemStack remaining = playerInventory.insertItem(j, fuzzyItem.toStack((int) extracted), false);
+                        if (!remaining.isEmpty()) {
+                            StorageHelper.poweredInsert(powerSrc, storage, toExportKey, remaining.getCount(), source,
+                                    Actionable.MODULATE);
+                        }
+                        if (remaining.getCount() < extracted) {
+                            player.containerMenu.broadcastChanges();
+                        }
                     } else if (acceptsFluid && toExportKey instanceof AEFluidKey fuzzyFluid) {
                         int stackInteractionSize = speedInstalled ? AEFluidKey.AMOUNT_BUCKET * 64
                                 : AEFluidKey.AMOUNT_BUCKET;
