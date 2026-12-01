@@ -144,7 +144,7 @@ public class WidgetContainer {
      * Adds a {@link Scrollbar} to the screen.
      */
     public Scrollbar addScrollBar(String id) {
-        return addScrollBar(id, Scrollbar.DEFAULT);
+        return addScrollBar(id, Scrollbar.BIG);
     }
 
     /**
