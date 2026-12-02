@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 import com.ultramega.ae2insertexportcard.container.UpgradeContainerMenu;
 
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -28,9 +29,12 @@ public class UpgradeUpdateMessage {
 
     public static void handle(UpgradeUpdateMessage message, Supplier<NetworkEvent.Context> ctx) {
         Player player = ctx.get().getSender();
-        if (player != null && player.containerMenu instanceof UpgradeContainerMenu containerMenu) {
-            ctx.get().enqueueWork(
-                    () -> containerMenu.getUpgradeHost().setSelectedInventorySlots(message.selectedInventorySlots));
+        if (player != null && message.selectedInventorySlots.length == Inventory.INVENTORY_SIZE) {
+            ctx.get().enqueueWork(() -> {
+                if (player.containerMenu instanceof UpgradeContainerMenu containerMenu) {
+                    containerMenu.getUpgradeHost().setSelectedInventorySlots(message.selectedInventorySlots);
+                }
+            });
         }
 
         ctx.get().setPacketHandled(true);
