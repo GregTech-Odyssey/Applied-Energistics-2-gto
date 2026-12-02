@@ -15,10 +15,14 @@
   },
   "slots": {
     "PLAYER_INVENTORY": {
-      "bottom": 85
+      "left": 8,
+      "bottom": 85,
+      "grid": "BREAK_AFTER_9COLS"
     },
     "PLAYER_HOTBAR": {
-      "bottom": 27
+      "left": 8,
+      "bottom": 27,
+      "grid": "HORIZONTAL"
     }
   },
   "widgets": {
