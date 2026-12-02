@@ -53,14 +53,22 @@ public class WirelessTerminalSettingsScreen extends AESubScreen<WCTMenu, WCTScre
     private void save() {
         ItemStack item = stack();
 
-        item.getOrCreateTag().putBoolean(AE2wtlibTags.PICK_BLOCK, pickBlock.isSelected());
-        item.getOrCreateTag().putBoolean(AE2wtlibTags.CRAFT_IF_MISSING, craftIfMissing.isSelected());
-        item.getTag().putBoolean(AE2wtlibTags.RESTOCK, restock.isSelected());
-        var magnetSettings = MagnetMode.fromByte(item.getTag().getByte(AE2wtlibTags.MAGNET_SETTINGS));
-        magnetSettings = magnetSettings.set(magnet.isSelected(), pickupToME.isSelected());
-        item.getTag().putByte(AE2wtlibTags.MAGNET_SETTINGS, magnetSettings.getId());
+        boolean pick = pickBlock.isSelected();
+        boolean craft = craftIfMissing.isSelected();
+        boolean restockVal = restock.isSelected();
+        boolean magnetVal = magnet.isSelected();
+        boolean pickupVal = pickupToME.isSelected();
 
-        craftIfMissing.active = pickBlock.isSelected();
-        ClientNetworkManager.sendToServer(new TerminalSettingsPacket(item.getTag()));
+        CompoundTag tag = item.getOrCreateTag();
+        tag.putBoolean(AE2wtlibTags.PICK_BLOCK, pick);
+        tag.putBoolean(AE2wtlibTags.CRAFT_IF_MISSING, craft);
+        tag.putBoolean(AE2wtlibTags.RESTOCK, restockVal);
+        var magnetSettings = MagnetMode.fromByte(tag.getByte(AE2wtlibTags.MAGNET_SETTINGS));
+        magnetSettings = magnetSettings.set(magnetVal, pickupVal);
+        tag.putByte(AE2wtlibTags.MAGNET_SETTINGS, magnetSettings.getId());
+
+        craftIfMissing.active = pick;
+        ClientNetworkManager.sendToServer(
+                new TerminalSettingsPacket(pick, craft, restockVal, magnetVal, pickupVal));
     }
 }

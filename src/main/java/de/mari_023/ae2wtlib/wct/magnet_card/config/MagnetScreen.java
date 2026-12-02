@@ -20,24 +20,24 @@ public class MagnetScreen extends AEBaseScreen<MagnetMenu> {
         widgets.add("pickup_mode", new IconButton(button -> menu.togglePickupMode()) {
             @Override
             protected Icon getIcon() {
-                return icon(menu.getMagnetHost().getPickupMode());
+                return icon(menu.getPickupMode());
             }
 
             @Override
             public Component getMessage() {
-                return TextConstants.getPickupMode(menu.getMagnetHost().getPickupMode());
+                return TextConstants.getPickupMode(menu.getPickupMode());
             }
         });
 
         widgets.add("insert_mode", new IconButton(button -> menu.toggleInsertMode()) {
             @Override
             protected Icon getIcon() {
-                return icon(menu.getMagnetHost().getInsertMode());
+                return icon(menu.getInsertMode());
             }
 
             @Override
             public Component getMessage() {
-                return TextConstants.getInsertMode(menu.getMagnetHost().getInsertMode());
+                return TextConstants.getInsertMode(menu.getInsertMode());
             }
         });
 

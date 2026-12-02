@@ -187,6 +187,9 @@ public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableT
 
     @Override
     public boolean onBroadcastChanges(AbstractContainerMenu menu) {
+        if (!ensureItemStillInSlot()) {
+            return false;
+        }
         if (super.onBroadcastChanges(menu) && checkWirelessRange(menu)) {
             drainPower();
         }

@@ -181,6 +181,20 @@ public final class MenuTypeBuilder<M extends AEBaseMenu, I> {
         return menuType;
     }
 
+    /**
+     * Creates a menu type without queueing it into {@link InitMenuTypes}, for bundled modules that register their own
+     * menu types explicitly.
+     */
+    public MenuType<M> buildUnregistered(ResourceLocation id) {
+        Preconditions.checkState(menuType == null, "build was already called");
+        Preconditions.checkState(this.id == null, "id should not be set");
+
+        this.id = id;
+        menuType = IForgeMenuType.create(this::fromNetwork);
+        MenuOpener.addOpener(menuType, this::open);
+        return menuType;
+    }
+
     @FunctionalInterface
     public interface MenuFactory<C, I> {
         C create(int containerId, Inventory playerInv, I accessObj);

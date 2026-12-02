@@ -30,8 +30,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-import de.mari_023.ae2wtlib.AE2wtlibTags;
-import de.mari_023.ae2wtlib.terminal.ItemWT;
 import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 
 import appeng.hooks.GuiGraphicsHooks;
@@ -57,12 +55,11 @@ public abstract class GuiGraphicsMixin {
     @Inject(method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;II)V", at = @At(value = "HEAD"), cancellable = true)
     private void renderRestockOverlay(Font font, ItemStack stack, int x, int y, CallbackInfo ci) {
         var player = Minecraft.getInstance().player;
-        if (player == null || player.isCreative()) {
+        if (player == null || player.isCreative() || stack.getCount() == 1) {
             return;
         }
         CraftingTerminalHandler handler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
-        if (stack.getCount() == 1 || !handler.isRestockable(stack)
-                || !ItemWT.getBoolean(handler.getCraftingTerminal(), AE2wtlibTags.RESTOCK) || !handler.inRange()) {
+        if (!handler.isRestockable(stack)) {
             return;
         }
         ((GuiGraphics) (Object) this).renderItemDecorations(font, stack, x, y,

@@ -52,14 +52,17 @@ public class WUTHandler {
      */
     public static String getCurrentTerminal(ItemStack terminal) {
         if (terminal.getItem() instanceof ItemWUT) {
-            String currentTerminal = terminal.getOrCreateTag().getString("currentTerminal");
+            CompoundTag tag = terminal.getTag();
+            if (tag == null)
+                return "";
+            String currentTerminal = tag.getString("currentTerminal");
 
             if (wirelessTerminals.containsKey(currentTerminal))
                 return currentTerminal;
             for (String term : terminalNames)
-                if (terminal.getOrCreateTag().getBoolean(term)) {
+                if (tag.getBoolean(term)) {
                     currentTerminal = term;
-                    terminal.getOrCreateTag().putString("currentTerminal", currentTerminal);
+                    tag.putString("currentTerminal", currentTerminal);
                     break;
                 }
             return currentTerminal;
@@ -107,7 +110,8 @@ public class WUTHandler {
                 return false;
             return terminal.getTag().getBoolean(terminalName);
         }
-        return terminal.getItem().equals(wirelessTerminals.get(terminalName).item());
+        WTDefinition def = wirelessTerminals.get(terminalName);
+        return def != null && terminal.getItem().equals(def.item());
     }
 
     /**
@@ -120,24 +124,26 @@ public class WUTHandler {
      */
     public static void cycle(Player player, MenuLocator locator, ItemStack itemStack,
             boolean isHandlingRightClick) {
-        if (itemStack.getTag() == null)
+        if (!(itemStack.getItem() instanceof ItemWUT))
             return;
-        String nextTerminal = getCurrentTerminal(itemStack);
-        do {
-            int i;
-            if (isHandlingRightClick) {
-                i = terminalNames.indexOf(nextTerminal) - 1;
-                if (i == -1)
-                    i = terminalNames.size() - 1;
-            } else {
-                i = terminalNames.indexOf(nextTerminal) + 1;
-                if (i == terminalNames.size())
-                    i = 0;
+        CompoundTag tag = itemStack.getTag();
+        if (tag == null || terminalNames.isEmpty())
+            return;
+        String current = getCurrentTerminal(itemStack);
+        int currentIdx = terminalNames.indexOf(current);
+        if (currentIdx < 0)
+            return;
+        int size = terminalNames.size();
+        int idx = currentIdx;
+        for (int step = 0; step < size; step++) {
+            idx = isHandlingRightClick ? (idx - 1 + size) % size : (idx + 1) % size;
+            String candidate = terminalNames.get(idx);
+            if (tag.getBoolean(candidate)) {
+                tag.putString("currentTerminal", candidate);
+                updateClientTerminal((ServerPlayer) player, locator, tag);
+                return;
             }
-            nextTerminal = terminalNames.get(i);
-        } while (!itemStack.getTag().getBoolean(nextTerminal));
-        itemStack.getTag().putString("currentTerminal", nextTerminal);
-        updateClientTerminal((ServerPlayer) player, locator, itemStack.getTag());
+        }
     }
 
     /**
@@ -244,6 +250,10 @@ public class WUTHandler {
         if (item.hasBuiltInQuantumUpgrade()) {
             hasBuiltInQuantumTerminal = true;
         }
+    }
+
+    public static void registerHotkey(String terminalName, String hotkeyName) {
+        TERMINAL_HOTKEYS.put(terminalName, hotkeyName);
     }
 
     @Nullable

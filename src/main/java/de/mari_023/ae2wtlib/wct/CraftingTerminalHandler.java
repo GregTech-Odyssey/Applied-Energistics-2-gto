@@ -1,6 +1,5 @@
 package de.mari_023.ae2wtlib.wct;
 
-import java.util.HashMap;
 import java.util.WeakHashMap;
 
 import org.jetbrains.annotations.Nullable;
@@ -15,6 +14,7 @@ import de.mari_023.ae2wtlib.Platform;
 import de.mari_023.ae2wtlib.terminal.WTMenuHost;
 import de.mari_023.ae2wtlib.wct.magnet_card.MagnetHost;
 import de.mari_023.ae2wtlib.wut.WUTHandler;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
@@ -24,12 +24,14 @@ import com.gto.ae.hooks.WirelessSignalHooks;
 
 public class CraftingTerminalHandler {
 
-    private static final WeakHashMap<Player, CraftingTerminalHandler> players = new WeakHashMap<>();
+    // 双端彻底隔离，避免单人模式下客户端渲染线程与服务端线程共享同一实例。
+    private static final WeakHashMap<ServerPlayer, CraftingTerminalHandler> serverPlayers = new WeakHashMap<>();
+    private static final WeakHashMap<Player, CraftingTerminalHandler> clientPlayers = new WeakHashMap<>();
     private final Player player;
     private ItemStack craftingTerminal = ItemStack.EMPTY;
     private WTMenuHost menuHost;
     private MenuLocator locator;
-    private HashMap<Item, Long> restockAbleItems = new HashMap<>();
+    private Reference2LongOpenHashMap<Item> restockAbleItems = new Reference2LongOpenHashMap<>();
     private MagnetHost magnetHost;
 
     private CraftingTerminalHandler(Player player) {
@@ -37,20 +39,30 @@ public class CraftingTerminalHandler {
     }
 
     public static CraftingTerminalHandler getCraftingTerminalHandler(Player player) {
-        if (players.containsKey(player)) {
-            if (player == players.get(player).player ||
-                    (!(player instanceof ServerPlayer)
-                            && (players.get(player).player instanceof ServerPlayer)))
-                return players.get(player);
-            removePlayer(player);
+        if (player instanceof ServerPlayer serverPlayer) {
+            CraftingTerminalHandler existing = serverPlayers.get(serverPlayer);
+            if (existing != null && existing.player == serverPlayer) {
+                return existing;
+            }
+            CraftingTerminalHandler handler = new CraftingTerminalHandler(serverPlayer);
+            serverPlayers.put(serverPlayer, handler);
+            return handler;
+        }
+        CraftingTerminalHandler existing = clientPlayers.get(player);
+        if (existing != null && existing.player == player) {
+            return existing;
         }
         CraftingTerminalHandler handler = new CraftingTerminalHandler(player);
-        players.put(player, handler);
+        clientPlayers.put(player, handler);
         return handler;
     }
 
     public static void removePlayer(Player player) {
-        players.remove(player);
+        if (player instanceof ServerPlayer serverPlayer) {
+            serverPlayers.remove(serverPlayer);
+        } else {
+            clientPlayers.remove(player);
+        }
     }
 
     public void invalidateCache() {
@@ -61,8 +73,7 @@ public class CraftingTerminalHandler {
         magnetHost = null;
     }
 
-    public ItemStack getCraftingTerminal() {// TODO use Inventory#findSlotMatchingItem(), which ensures the stack is
-                                            // actually identical (unlike #contains() which only cares about the item)
+    public ItemStack getCraftingTerminal() {
         Inventory inv = player.getInventory();
         if ((!craftingTerminal.isEmpty()) && (inv.contains(craftingTerminal)
                 || (Platform.trinketsPresent()
@@ -111,6 +122,8 @@ public class CraftingTerminalHandler {
 
     @Nullable
     public IGrid getTargetGrid() {
+        if (menuHost == null)
+            return null;
         final IGridNode n = menuHost.getActionableNode();
 
         if (n == null)
@@ -135,15 +148,18 @@ public class CraftingTerminalHandler {
     }
 
     public long getAccessibleAmount(ItemStack stack) {
-        return stack.getCount()
-                + (restockAbleItems.get(stack.getItem()) == null ? 0 : restockAbleItems.get(stack.getItem()));
+        return stack.getCount() + Math.max(0L, restockAbleItems.getLong(stack.getItem()));
     }
 
     public boolean isRestockable(ItemStack stack) {
-        return restockAbleItems.containsKey(stack.getItem());
+        return !restockAbleItems.isEmpty() && restockAbleItems.containsKey(stack.getItem());
     }
 
-    public void setRestockAbleItems(HashMap<Item, Long> items) {
+    public Reference2LongOpenHashMap<Item> getRestockAbleItems() {
+        return restockAbleItems;
+    }
+
+    public void setRestockAbleItems(Reference2LongOpenHashMap<Item> items) {
         restockAbleItems = items;
     }
 

@@ -1,8 +1,10 @@
 package de.mari_023.ae2wtlib.wct;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.MenuType;
 
+import de.mari_023.ae2wtlib.AE2wtlib;
 import de.mari_023.ae2wtlib.AE2wtlibSlotSemantics;
 
 import appeng.api.storage.ISubMenuHost;
@@ -13,7 +15,8 @@ import appeng.menu.slot.AppEngSlot;
 
 public class TrashMenu extends AEBaseMenu implements ISubMenu {
     public static final String ID = "trash";
-    public static final MenuType<TrashMenu> TYPE = MenuTypeBuilder.create(TrashMenu::new, WCTMenuHost.class).build(ID);
+    public static final MenuType<TrashMenu> TYPE = MenuTypeBuilder.create(TrashMenu::new, WCTMenuHost.class)
+            .buildUnregistered(new ResourceLocation(AE2wtlib.MOD_NAME, ID));
 
     private final WCTMenuHost host;
 

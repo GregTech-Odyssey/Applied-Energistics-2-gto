@@ -1,8 +1,10 @@
 package de.mari_023.ae2wtlib.wat;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.MenuType;
 
+import de.mari_023.ae2wtlib.AE2wtlib;
 import de.mari_023.ae2wtlib.AE2wtlibSlotSemantics;
 import de.mari_023.ae2wtlib.wct.WCTMenuHost;
 import de.mari_023.ae2wtlib.wut.ItemWUT;
@@ -17,7 +19,8 @@ import appeng.menu.slot.RestrictedInputSlot;
 
 public class WATMenu extends PatternAccessTermMenu {
     public static final String ID = "wireless_pattern_access_terminal";
-    public static final MenuType<WATMenu> TYPE = MenuTypeBuilder.create(WATMenu::new, WATMenuHost.class).build(ID);
+    public static final MenuType<WATMenu> TYPE = MenuTypeBuilder.create(WATMenu::new, WATMenuHost.class)
+            .buildUnregistered(new ResourceLocation(AE2wtlib.MOD_NAME, ID));
 
     private final WATMenuHost watMenuHost;
     private final ToolboxMenu toolboxMenu;

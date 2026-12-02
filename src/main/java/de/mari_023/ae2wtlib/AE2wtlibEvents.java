@@ -4,6 +4,8 @@ import java.util.function.Consumer;
 
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
@@ -31,6 +33,11 @@ public class AE2wtlibEvents {
      * @param setStack A callback for setting the final modified item stack
      */
     public static void restock(ServerPlayer player, ItemStack item, int count, Consumer<ItemStack> setStack) {
+        restock(player, item, count, setStack, null);
+    }
+
+    public static void restock(ServerPlayer player, ItemStack item, int count, Consumer<ItemStack> setStack,
+            InteractionHand hand) {
         if (player.isCreative())
             return;
         if (item.isEmpty())
@@ -55,8 +62,17 @@ public class AE2wtlibEvents {
 
         item.setCount(count + (int) changed);
         setStack.accept(item);
-        ServerNetworkManager.sendToClient(player, new UpdateRestockPacket(
-                player.getInventory().findSlotMatchingUnusedItem(item), item.getCount()));
+        int slot;
+        if (hand == InteractionHand.MAIN_HAND) {
+            slot = player.getInventory().selected;
+        } else if (hand == InteractionHand.OFF_HAND) {
+            slot = Inventory.SLOT_OFFHAND;
+        } else {
+            slot = player.getInventory().findSlotMatchingUnusedItem(item);
+        }
+        if (slot >= 0) {
+            ServerNetworkManager.sendToClient(player, new UpdateRestockPacket(slot, item.getCount()));
+        }
     }
 
     /**
@@ -102,21 +118,26 @@ public class AE2wtlibEvents {
     }
 
     public static void pickBlock(ServerPlayer player, ItemStack stack) {
+        if (stack.isEmpty() || player.isCreative() || player.isSpectator())
+            return;
         var cTHandler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
         ItemStack terminal = cTHandler.getCraftingTerminal();
-        if (!ItemWT.getBoolean(terminal, AE2wtlibTags.PICK_BLOCK))
+        if (!ItemWT.getBoolean(terminal, AE2wtlibTags.PICK_BLOCK) || !cTHandler.inRange())
             return;
 
-        if (cTHandler.getTargetGrid() == null)
+        var grid = cTHandler.getTargetGrid();
+        if (grid == null || grid.getStorageService() == null)
             return;
-        if (cTHandler.getTargetGrid().getStorageService() == null)
-            return;
-        var networkInventory = cTHandler.getTargetGrid().getStorageService().getInventory();
+        var networkInventory = grid.getStorageService().getInventory();
         var playerSource = new PlayerSource(player, null);
 
         var inventory = player.getInventory();
         int targetSlot = inventory.getSuitableHotbarSlot();
         var toReplace = inventory.getItem(targetSlot);
+
+        if (!toReplace.isEmpty() && toReplace.isNotReplaceableByPickAction(player, targetSlot)) {
+            return;
+        }
 
         // 空快捷栏没有物品要退回网络，AEItemKey.of 此时返回 null，不能传给存储接口。
         if (!toReplace.isEmpty()) {
@@ -128,6 +149,9 @@ public class AE2wtlibEvents {
         }
         int targetAmount = Math.max(1, stack.getMaxStackSize() / 2);
         var what = AEItemKey.of(stack);
+        if (what == null) {
+            return;
+        }
         var extracted = networkInventory.extract(what, targetAmount, Actionable.SIMULATE, playerSource);
         if (extracted == 0) {
             if (!ItemWT.getBoolean(terminal, AE2wtlibTags.CRAFT_IF_MISSING)

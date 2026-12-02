@@ -83,7 +83,7 @@ public abstract class ItemWT extends WirelessTerminalItem implements IUniversalW
         if (stack.getItem() instanceof IUniversalWirelessTerminalItem terminal && terminal.hasBuiltInQuantumUpgrade()) {
             return true;
         }
-        if (WUTHandler.hasBuiltInQuantumTerminal && stack.getItem() instanceof ItemWUT) {
+        if (stack.getItem() instanceof ItemWUT) {
             for (var entry : WUTHandler.wirelessTerminals.entrySet()) {
                 if (entry.getValue().item().hasBuiltInQuantumUpgrade()
                         && WUTHandler.hasTerminal(stack, entry.getKey())) {
@@ -201,7 +201,8 @@ public abstract class ItemWT extends WirelessTerminalItem implements IUniversalW
     public static boolean getBoolean(ItemStack hostItem, String key) {
         if (!(hostItem.getItem() instanceof IUniversalWirelessTerminalItem))
             return false;
-        return hostItem.getOrCreateTag().getBoolean(key);
+        CompoundTag tag = hostItem.getTag();
+        return tag != null && tag.getBoolean(key);
     }
 
     /**

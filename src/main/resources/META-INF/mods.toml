@@ -80,7 +80,7 @@ description="Adds wireless versions of AE2 terminals with infinite range capabil
 [[dependencies.ae2wtlib]]
     modId="ae2"
     mandatory=true
-    versionRange="[15.0.0,16.0.0)"
+    versionRange="*"
     ordering="AFTER"
     side="BOTH"
 

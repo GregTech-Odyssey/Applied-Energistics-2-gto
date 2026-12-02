@@ -15,6 +15,6 @@ public final class ClientModEvents {
 
     @SubscribeEvent
     public static void clientSetup(FMLClientSetupEvent event) {
-        AE2wtlibClient.onAe2Initialized();
+        event.enqueueWork(AE2wtlibClient::onAe2Initialized);
     }
 }

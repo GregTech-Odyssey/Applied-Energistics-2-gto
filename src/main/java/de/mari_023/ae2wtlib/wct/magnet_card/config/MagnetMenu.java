@@ -1,18 +1,20 @@
 package de.mari_023.ae2wtlib.wct.magnet_card.config;
 
-import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.MenuType;
 
+import de.mari_023.ae2wtlib.AE2wtlib;
 import de.mari_023.ae2wtlib.AE2wtlibSlotSemantics;
-import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 import de.mari_023.ae2wtlib.wct.WCTMenuHost;
 import de.mari_023.ae2wtlib.wct.magnet_card.MagnetHost;
 
+import appeng.api.config.IncludeExclude;
 import appeng.api.storage.ISubMenuHost;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.ISubMenu;
 import appeng.menu.SlotSemantic;
+import appeng.menu.guisync.GuiSync;
 import appeng.menu.implementations.MenuTypeBuilder;
 import appeng.menu.slot.FakeSlot;
 import appeng.util.ConfigInventory;
@@ -21,25 +23,28 @@ import appeng.util.ConfigMenuInventory;
 public class MagnetMenu extends AEBaseMenu implements ISubMenu {
     public static final String ID = "magnet";
     public static final MenuType<MagnetMenu> TYPE = MenuTypeBuilder.create(MagnetMenu::new, WCTMenuHost.class)
-            .build(ID);
+            .buildUnregistered(new ResourceLocation(AE2wtlib.MOD_NAME, ID));
 
     private final WCTMenuHost host;
     private final MagnetHost magnetHost;
-    private final static String TOGGLE_PICKUP_MODE = "togglepickupmode";
-    private final static String TOGGLE_INSERT_MODE = "toggleinsertmode";
-    private final static String COPY_UP = "copy_up";
-    private final static String COPY_DOWN = "copy_down";
-    private final static String SWITCH_INSERT_PICKUP = "switch";
+
+    @GuiSync(1)
+    public IncludeExclude pickupMode = IncludeExclude.WHITELIST;
+    @GuiSync(2)
+    public IncludeExclude insertMode = IncludeExclude.WHITELIST;
+
+    private static final String TOGGLE_PICKUP_MODE = "togglepickupmode";
+    private static final String TOGGLE_INSERT_MODE = "toggleinsertmode";
+    private static final String COPY_UP = "copy_up";
+    private static final String COPY_DOWN = "copy_down";
+    private static final String SWITCH_INSERT_PICKUP = "switch";
 
     public MagnetMenu(int id, Inventory playerInventory, WCTMenuHost host) {
         super(TYPE, id, playerInventory, host);
         this.host = host;
-
-        magnetHost = CraftingTerminalHandler.getCraftingTerminalHandler(playerInventory.player)
-                .getMagnetHost();
-
-        if (magnetHost == null)
-            return;
+        this.magnetHost = new MagnetHost(host);
+        this.pickupMode = magnetHost.getPickupMode();
+        this.insertMode = magnetHost.getInsertMode();
 
         addConfigSlots(magnetHost.pickupConfig, AE2wtlibSlotSemantics.PICKUP_CONFIG);
         addConfigSlots(magnetHost.insertConfig, AE2wtlibSlotSemantics.INSERT_CONFIG);
@@ -70,29 +75,36 @@ public class MagnetMenu extends AEBaseMenu implements ISubMenu {
         return magnetHost;
     }
 
+    public IncludeExclude getPickupMode() {
+        return pickupMode;
+    }
+
+    public IncludeExclude getInsertMode() {
+        return insertMode;
+    }
+
     public void togglePickupMode() {
         if (isClientSide()) {
             sendClientAction(TOGGLE_PICKUP_MODE);
-            if (Minecraft.getInstance().isLocalServer())
-                return;
+            return;
         }
         magnetHost.togglePickupMode();
+        pickupMode = magnetHost.getPickupMode();
     }
 
     public void toggleInsertMode() {
         if (isClientSide()) {
             sendClientAction(TOGGLE_INSERT_MODE);
-            if (Minecraft.getInstance().isLocalServer())
-                return;
+            return;
         }
         magnetHost.toggleInsertMode();
+        insertMode = magnetHost.getInsertMode();
     }
 
     public void copyUp() {
         if (isClientSide()) {
             sendClientAction(COPY_UP);
-            if (Minecraft.getInstance().isLocalServer())
-                return;
+            return;
         }
         magnetHost.copyUp();
     }
@@ -100,8 +112,7 @@ public class MagnetMenu extends AEBaseMenu implements ISubMenu {
     public void copyDown() {
         if (isClientSide()) {
             sendClientAction(COPY_DOWN);
-            if (Minecraft.getInstance().isLocalServer())
-                return;
+            return;
         }
         magnetHost.copyDown();
     }
@@ -109,8 +120,7 @@ public class MagnetMenu extends AEBaseMenu implements ISubMenu {
     public void switchInsertPickup() {
         if (isClientSide()) {
             sendClientAction(SWITCH_INSERT_PICKUP);
-            if (Minecraft.getInstance().isLocalServer())
-                return;
+            return;
         }
         magnetHost.switchInsertPickup();
     }

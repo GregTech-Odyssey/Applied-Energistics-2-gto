@@ -1,7 +1,11 @@
 package de.mari_023.ae2wtlib.wct.magnet_card;
 
-import net.minecraft.nbt.CompoundTag;
+import java.util.function.Supplier;
 
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.ItemStack;
+
+import de.mari_023.ae2wtlib.terminal.WTMenuHost;
 import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 
 import appeng.api.config.FuzzyMode;
@@ -20,10 +24,18 @@ public class MagnetHost {
     private IncludeExclude pickupMode;
     private IncludeExclude insertMode;
 
-    private final CraftingTerminalHandler ctHandler;
+    private final Supplier<ItemStack> terminalSupplier;
 
     public MagnetHost(CraftingTerminalHandler ctHandler) {
-        this.ctHandler = ctHandler;
+        this(ctHandler::getCraftingTerminal);
+    }
+
+    public MagnetHost(WTMenuHost host) {
+        this(host::getItemStack);
+    }
+
+    private MagnetHost(Supplier<ItemStack> terminalSupplier) {
+        this.terminalSupplier = terminalSupplier;
         CompoundTag tag = getTag();
         pickupConfig.readFromChildTag(tag, "pickupConfig");
         insertConfig.readFromChildTag(tag, "insertConfig");
@@ -42,12 +54,12 @@ public class MagnetHost {
 
     private void updatePickupFilter() {
         pickupFilter = createFilter(pickupConfig);
-        pickupConfig.writeToChildTag(ctHandler.getCraftingTerminal().getOrCreateTag(), "pickupConfig");
+        pickupConfig.writeToChildTag(getTag(), "pickupConfig");
     }
 
     private void updateInsertFilter() {
         insertFilter = createFilter(insertConfig);
-        insertConfig.writeToChildTag(ctHandler.getCraftingTerminal().getOrCreateTag(), "insertConfig");
+        insertConfig.writeToChildTag(getTag(), "insertConfig");
     }
 
     public IPartitionList getPickupFilter() {
@@ -77,7 +89,7 @@ public class MagnetHost {
     }
 
     public CompoundTag getTag() {
-        return ctHandler.getCraftingTerminal().getOrCreateTag();
+        return terminalSupplier.get().getOrCreateTag();
     }
 
     public IncludeExclude toggle(IncludeExclude includeExclude) {
@@ -107,10 +119,11 @@ public class MagnetHost {
     }
 
     public void switchInsertPickup() {
-        pickupConfig.writeToChildTag(ctHandler.getCraftingTerminal().getOrCreateTag(), "insertConfig");
-        insertConfig.writeToChildTag(ctHandler.getCraftingTerminal().getOrCreateTag(), "pickupConfig");
+        CompoundTag tag = getTag();
+        pickupConfig.writeToChildTag(tag, "insertConfig");
+        insertConfig.writeToChildTag(tag, "pickupConfig");
 
-        pickupConfig.readFromChildTag(getTag(), "pickupConfig");
-        insertConfig.readFromChildTag(getTag(), "insertConfig");
+        pickupConfig.readFromChildTag(tag, "pickupConfig");
+        insertConfig.readFromChildTag(tag, "insertConfig");
     }
 }

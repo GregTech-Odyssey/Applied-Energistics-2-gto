@@ -15,13 +15,18 @@ public class UpdateRestockPacket extends AE2wtlibPacket {
 
     public UpdateRestockPacket(int slot, int amount) {
         super(createBuffer());
-        buf.writeInt(slot);
-        buf.writeInt(amount);
+        buf.writeVarInt(slot);
+        buf.writeVarInt(amount);
     }
 
     @Override
     public void processPacketData(Player player) {
-        player.getInventory().getItem(buf.readInt()).setCount(buf.readInt());
+        int slot = buf.readVarInt();
+        int amount = buf.readVarInt();
+        var inv = player.getInventory();
+        if (slot >= 0 && slot < inv.getContainerSize()) {
+            inv.getItem(slot).setCount(amount);
+        }
     }
 
     @Override

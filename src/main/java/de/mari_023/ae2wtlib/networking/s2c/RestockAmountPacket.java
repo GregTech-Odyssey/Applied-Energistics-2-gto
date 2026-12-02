@@ -1,15 +1,13 @@
 package de.mari_023.ae2wtlib.networking.s2c;
 
-import java.util.HashMap;
-import java.util.Map;
-
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 import de.mari_023.ae2wtlib.networking.AE2wtlibPacket;
 import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
+import it.unimi.dsi.fastutil.objects.Reference2LongMap;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 
 public class RestockAmountPacket extends AE2wtlibPacket {
 
@@ -19,20 +17,25 @@ public class RestockAmountPacket extends AE2wtlibPacket {
         super(buf);
     }
 
-    public RestockAmountPacket(HashMap<Item, Long> items) {
+    public RestockAmountPacket(Reference2LongOpenHashMap<Item> items) {
         super(createBuffer());
-        for (Map.Entry<Item, Long> entry : items.entrySet()) {
-            buf.writeItem(new ItemStack(entry.getKey()));
-            buf.writeLong(entry.getValue());
+        buf.writeVarInt(items.size());
+        var it = items.reference2LongEntrySet().fastIterator();
+        while (it.hasNext()) {
+            Reference2LongMap.Entry<Item> entry = it.next();
+            buf.writeVarInt(Item.getId(entry.getKey()));
+            buf.writeVarLong(entry.getLongValue());
         }
     }
 
     @Override
     public void processPacketData(Player player) {
         CraftingTerminalHandler ctHandler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
-        HashMap<Item, Long> items = new HashMap<>();
-        while (buf.isReadable())
-            items.put(buf.readItem().getItem(), buf.readLong());
+        int size = buf.readVarInt();
+        Reference2LongOpenHashMap<Item> items = new Reference2LongOpenHashMap<>(size);
+        for (int i = 0; i < size; i++) {
+            items.put(Item.byId(buf.readVarInt()), buf.readVarLong());
+        }
         ctHandler.setRestockAbleItems(items);
     }
 

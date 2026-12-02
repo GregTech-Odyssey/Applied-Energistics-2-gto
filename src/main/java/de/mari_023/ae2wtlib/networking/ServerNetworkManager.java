@@ -1,11 +1,13 @@
 package de.mari_023.ae2wtlib.networking;
 
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+
+import io.netty.buffer.Unpooled;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
@@ -23,6 +25,7 @@ public class ServerNetworkManager {
             PROTOCOL::equals);
 
     private static final Object2ObjectOpenHashMap<String, PacketDeserializer> SERVER_PACKETS = new Object2ObjectOpenHashMap<>();
+    private static volatile BiConsumer<String, FriendlyByteBuf> clientHandler;
 
     static {
         CHANNEL.registerMessage(0, Envelope.class, Envelope::encode, Envelope::decode, Envelope::handle);
@@ -32,9 +35,13 @@ public class ServerNetworkManager {
         SERVER_PACKETS.put(name, deserializer);
     }
 
+    static void setClientHandler(BiConsumer<String, FriendlyByteBuf> handler) {
+        clientHandler = handler;
+    }
+
     public static void sendToClient(ServerPlayer player, AE2wtlibPacket packet) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                new Envelope(packet.getPacketName(), packet.getPacketBuffer()));
+                Envelope.fromBuffer(packet.getPacketName(), packet.getPacketBuffer()));
     }
 
     @FunctionalInterface
@@ -42,36 +49,42 @@ public class ServerNetworkManager {
         AE2wtlibPacket create(FriendlyByteBuf buf);
     }
 
-    record Envelope(String name, FriendlyByteBuf payload) {
+    record Envelope(String name, byte[] payload) {
+        static Envelope fromBuffer(String name, FriendlyByteBuf buf) {
+            byte[] bytes = new byte[buf.readableBytes()];
+            buf.getBytes(buf.readerIndex(), bytes);
+            return new Envelope(name, bytes);
+        }
+
         static void encode(Envelope msg, FriendlyByteBuf out) {
             out.writeUtf(msg.name);
-            int len = msg.payload.readableBytes();
-            out.writeVarInt(len);
-            out.writeBytes(msg.payload, msg.payload.readerIndex(), len);
+            out.writeByteArray(msg.payload);
         }
 
         static Envelope decode(FriendlyByteBuf in) {
             String name = in.readUtf();
-            int len = in.readVarInt();
-            return new Envelope(name, new FriendlyByteBuf(in.readBytes(len)));
+            byte[] bytes = in.readByteArray();
+            return new Envelope(name, bytes);
         }
 
         static void handle(Envelope msg, Supplier<NetworkEvent.Context> ctxSupplier) {
             var ctx = ctxSupplier.get();
             ctx.enqueueWork(() -> {
-                try {
-                    boolean server = ctx.getDirection().getReceptionSide().isServer();
-                    Player player = server ? ctx.getSender() : ClientNetworkManager.getClientPlayer();
-                    if (player == null) {
+                var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(msg.payload));
+                if (ctx.getDirection().getReceptionSide().isServer()) {
+                    var sender = ctx.getSender();
+                    if (sender == null) {
                         return;
                     }
-                    var deserializer = server ? SERVER_PACKETS.get(msg.name)
-                            : ClientNetworkManager.CLIENT_PACKETS.get(msg.name);
+                    var deserializer = SERVER_PACKETS.get(msg.name);
                     if (deserializer != null) {
-                        deserializer.create(msg.payload).processPacketData(player);
+                        deserializer.create(buf).processPacketData(sender);
                     }
-                } finally {
-                    msg.payload.release();
+                } else {
+                    var handler = clientHandler;
+                    if (handler != null) {
+                        handler.accept(msg.name, buf);
+                    }
                 }
             });
             ctx.setPacketHandled(true);

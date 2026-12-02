@@ -1,9 +1,9 @@
 package de.mari_023.ae2wtlib.wct.magnet_card;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.WeakHashMap;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -19,6 +19,7 @@ import de.mari_023.ae2wtlib.networking.ServerNetworkManager;
 import de.mari_023.ae2wtlib.networking.s2c.RestockAmountPacket;
 import de.mari_023.ae2wtlib.terminal.ItemWT;
 import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.KeyCounter;
@@ -43,37 +44,49 @@ public class MagnetHandler {
     }
 
     private static void sendRestockAble(ServerPlayer player, ItemStack terminal) {
-        if (player.isCreative())
+        CraftingTerminalHandler handler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
+        if (player.isCreative() || !ItemWT.getBoolean(terminal, AE2wtlibTags.RESTOCK) || !handler.inRange()
+                || handler.getTargetGrid() == null) {
+            clearClientRestock(player, handler);
             return;
-        if (!ItemWT.getBoolean(terminal, AE2wtlibTags.RESTOCK))
-            return;
-        sendRestockAble(player);
+        }
+        sendRestockAble(player, handler);
     }
 
-    private static void sendRestockAble(ServerPlayer player) {
-        CraftingTerminalHandler handler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
-        if (!ItemWT.getBoolean(handler.getCraftingTerminal(), AE2wtlibTags.RESTOCK) || !handler.inRange())
-            return;
-        HashMap<Item, Long> items = new HashMap<>();
+    private static void clearClientRestock(ServerPlayer player, CraftingTerminalHandler handler) {
+        Reference2LongOpenHashMap<Item> lastSent = handler.getRestockAbleItems();
+        if (!lastSent.isEmpty()) {
+            lastSent.clear();
+            ServerNetworkManager.sendToClient(player, new RestockAmountPacket(lastSent));
+        }
+    }
 
-        if (handler.getTargetGrid() == null)
+    private static void sendRestockAble(ServerPlayer player, CraftingTerminalHandler handler) {
+        var grid = handler.getTargetGrid();
+        if (grid == null) {
+            clearClientRestock(player, handler);
             return;
-        KeyCounter storageList = handler.getTargetGrid().getStorageService().getCachedInventory();
+        }
+        KeyCounter storageList = grid.getStorageService().getCachedInventory();
+        var inv = player.getInventory();
+        int containerSize = inv.getContainerSize();
+        Reference2LongOpenHashMap<Item> items = new Reference2LongOpenHashMap<>(containerSize);
 
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
+        for (int i = 0; i < containerSize; i++) {
+            ItemStack stack = inv.getItem(i);
             if (stack.isEmpty())
                 continue;
-            if (items.containsKey(stack.getItem()))
+            Item item = stack.getItem();
+            if (items.containsKey(item))
                 continue;
             AEItemKey key = AEItemKey.of(stack);
-            if (key == null)
-                items.put(stack.getItem(), 0L);
-            else
-                items.put(stack.getItem(), storageList.get(key));
+            items.put(item, key == null ? 0L : storageList.get(key));
         }
 
-        ServerNetworkManager.sendToClient(player, new RestockAmountPacket(items));
+        if (!items.equals(handler.getRestockAbleItems())) {
+            handler.setRestockAbleItems(items);
+            ServerNetworkManager.sendToClient(player, new RestockAmountPacket(items));
+        }
     }
 
     private static void handleMagnet(Player player, ItemStack terminal) {
@@ -120,8 +133,10 @@ public class MagnetHandler {
     public static MagnetMode getMagnetMode(ItemStack terminal) {
         if (terminal.getItem() instanceof IUpgradeableItem upgradeableItem
                 && Upgrades.getMaxInstallable(AE2wtlib.MAGNET_CARD, upgradeableItem) != 0) {
-            if (upgradeableItem.getUpgrades(terminal).isInstalled(AE2wtlib.MAGNET_CARD))
-                return MagnetMode.fromByte(terminal.getOrCreateTag().getByte(AE2wtlibTags.MAGNET_SETTINGS));
+            if (upgradeableItem.getUpgrades(terminal).isInstalled(AE2wtlib.MAGNET_CARD)) {
+                CompoundTag tag = terminal.getTag();
+                return MagnetMode.fromByte(tag != null ? tag.getByte(AE2wtlibTags.MAGNET_SETTINGS) : 0);
+            }
             return MagnetMode.NO_CARD;
         }
         return MagnetMode.INVALID;

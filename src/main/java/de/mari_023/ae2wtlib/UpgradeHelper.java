@@ -42,7 +42,7 @@ public class UpgradeHelper {
             for (var terminal : WUTHandler.wirelessTerminals.entrySet()) {
                 var terminalItem = terminal.getValue().item();
                 if (!(terminalItem instanceof ItemLike itemLike))
-                    break;
+                    continue;
                 Upgrades.add(upgradeCard, itemLike, maxSupported, GuiText.WirelessTerminals.getTranslationKey());
             }
         } else
@@ -54,7 +54,7 @@ public class UpgradeHelper {
         for (var terminal : WUTHandler.wirelessTerminals.entrySet()) {
             var terminalItem = terminal.getValue().item();
             if (!(terminalItem instanceof ItemLike itemLike))
-                break;
+                continue;
             Upgrades.add(upgradeCard, itemLike, 2, GuiText.WirelessTerminals.getTranslationKey());
         }
     }
