@@ -85,6 +85,12 @@ public interface InterfaceLogicHost extends IConfigurableObject,
     }
 
     default void exposedStorageChanged() {
+        if (this instanceof AEBasePart part) {
+            var host = part.getHost();
+            if (host != null) {
+                host.partStorageChanged();
+            }
+        }
     }
 
     default MenuLocator getLocator() {

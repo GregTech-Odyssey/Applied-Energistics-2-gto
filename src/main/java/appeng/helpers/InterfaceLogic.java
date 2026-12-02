@@ -39,6 +39,7 @@ import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import appeng.api.config.Settings;
 import appeng.api.networking.GridFlags;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IManagedGridNode;
 import appeng.api.networking.crafting.ICraftingLink;
@@ -111,6 +112,7 @@ public class InterfaceLogic
     private final ConfigInventory storage;
     private WorkingStatus status = WorkingStatus.IDLE;
     private final ThroughputCounter throughputCounter = new ThroughputCounter();
+    private long lastDirectInsertTick = Long.MIN_VALUE;
 
     public InterfaceLogic(IManagedGridNode gridNode, InterfaceLogicHost host, Item is) {
         this(gridNode, host, is, 9);
@@ -187,6 +189,7 @@ public class InterfaceLogic
 
     @Override
     public @NotNull ThroughputCounter getThroughputCounter() {
+        throughputCounter.tickRefresh();
         return throughputCounter;
     }
 
@@ -338,6 +341,15 @@ public class InterfaceLogic
 
             return super.context(key);
         }
+
+        int requestPriority() {
+            return priority;
+        }
+
+        @Nullable
+        IGrid hostGrid() {
+            return mainNode.getGrid();
+        }
     }
 
     private class InterfaceRequestContext {
@@ -352,7 +364,7 @@ public class InterfaceLogic
         for (int x = 0; x < plannedWork.length; x++) {
             var work = plannedWork[x];
             if (work != null) {
-                var amount = (int) work.amount();
+                var amount = work.amount();
                 didSomething = this.usePlan(x, work.what(), amount) || didSomething;
             }
         }
@@ -360,7 +372,7 @@ public class InterfaceLogic
         return didSomething;
     }
 
-    private boolean usePlan(int x, AEKey what, int amount) {
+    private boolean usePlan(int x, AEKey what, long amount) {
         boolean changed = tryUsePlan(x, what, amount);
 
         if (changed) {
@@ -463,7 +475,7 @@ public class InterfaceLogic
     /**
      * Execute on plan made in {@link #updatePlan(int)}
      */
-    private boolean tryUsePlan(int slot, AEKey what, int amount) {
+    private boolean tryUsePlan(int slot, AEKey what, long amount) {
         var grid = mainNode.getGrid();
         if (grid == null) {
             return false;
@@ -483,7 +495,7 @@ public class InterfaceLogic
                 return true; // Replan
             }
 
-            var inserted = (int) StorageHelper.poweredInsert(energySrc, networkInv, what, amount,
+            var inserted = StorageHelper.poweredInsert(energySrc, networkInv, what, amount,
                     this.interfaceRequestSource);
 
             // Remove the items we just injected somewhere else into the network.
@@ -640,7 +652,7 @@ public class InterfaceLogic
             // Prevents other interfaces from injecting their items into this interface when they push
             // their local inventory into the network. This prevents items from bouncing back and forth
             // between interfaces.
-            if (getRequestInterfacePriority(source).isPresent() && isSameGrid(source)) {
+            if (source instanceof InterfaceRequestSource req && req.hostGrid() == mainNode.getGrid()) {
                 return 0;
             }
 
@@ -654,8 +666,9 @@ public class InterfaceLogic
             // Prevents interfaces of lower priority fullfilling their item stocking requests from this interface
             // Otherwise we'd see a "ping-pong" effect where two interfaces could start pulling items back and
             // forth of they wanted to stock the same item and happened to have storage buses on them.
-            var requestPriority = getRequestInterfacePriority(source);
-            if (requestPriority.isPresent() && requestPriority.getAsInt() <= getPriority() && isSameGrid(source)) {
+            if (source instanceof InterfaceRequestSource req
+                    && req.requestPriority() <= getPriority()
+                    && req.hostGrid() == mainNode.getGrid()) {
                 return 0;
             }
 
@@ -692,27 +705,35 @@ public class InterfaceLogic
             if (amount <= 0) {
                 return 0;
             }
-            if (getRequestInterfacePriority(source).isPresent() && isSameGrid(source)) {
+            if (source instanceof InterfaceRequestSource req && req.hostGrid() == mainNode.getGrid()) {
                 return 0;
             }
 
-            long inserted = 0;
+            long netInserted = 0;
             if (!hasConfig && mainNode.isActive()) {
                 var net = networkStorage;
                 if (net != null) {
-                    inserted = net.insert(what, amount, mode, interfaceRequestSource);
+                    netInserted = net.insert(what, amount, mode, interfaceRequestSource);
                 }
             }
 
-            long remaining = amount - inserted;
-            if (remaining > 0) {
-                inserted += storage.insert(what, remaining, mode, source);
+            if (mode == Actionable.MODULATE && netInserted > 0) {
+                var level = host.getBlockEntity().getLevel();
+                if (level != null) {
+                    long tick = level.getGameTime();
+                    if (tick != lastDirectInsertTick) {
+                        lastDirectInsertTick = tick;
+                        throughputCounter.tickRefresh();
+                    }
+                }
+                throughputCounter.add(what, netInserted);
             }
 
-            if (mode == Actionable.MODULATE && inserted > 0) {
-                throughputCounter.add(what, inserted);
+            long remaining = amount - netInserted;
+            if (remaining > 0) {
+                return netInserted + storage.insert(what, remaining, mode, source);
             }
-            return inserted;
+            return netInserted;
         }
 
         @Override
