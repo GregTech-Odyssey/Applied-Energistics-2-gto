@@ -47,7 +47,7 @@ public class TabButton extends Button implements ITooltip {
     }
 
     public TabButton(Icon ico, Component message, OnPress onPress) {
-        super(0, 0, 22, 22, message, onPress, Button.DEFAULT_NARRATION);
+        super(0, 0, 20, 20, message, onPress, Button.DEFAULT_NARRATION);
 
         this.icon = ico;
     }
@@ -59,7 +59,7 @@ public class TabButton extends Button implements ITooltip {
      * @param message mouse over message
      */
     public TabButton(ItemStack ico, Component message, OnPress onPress) {
-        super(0, 0, 22, 22, message, onPress, Button.DEFAULT_NARRATION);
+        super(0, 0, 20, 20, message, onPress, Button.DEFAULT_NARRATION);
         this.item = ico;
     }
 

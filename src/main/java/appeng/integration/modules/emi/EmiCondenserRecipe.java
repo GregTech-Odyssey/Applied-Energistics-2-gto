@@ -55,7 +55,7 @@ class EmiCondenserRecipe extends BasicEmiRecipe {
         widgets.addTexture(statesLocation, 4, 28, 14, 14, 241, 81);
         widgets.addTexture(statesLocation, 80, 28, 16, 16, 240, 240);
 
-        widgets.addAnimatedTexture(background, 72, 0, 6, 18, 176, 0,
+        widgets.addAnimatedTexture(background, 72, 0, 6, 18, 178, 25,
                 2000, false, true, false);
 
         if (type == CondenserOutput.MATTER_BALLS) {

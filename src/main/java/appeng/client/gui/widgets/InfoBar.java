@@ -17,16 +17,22 @@ public class InfoBar {
     private final List<Widget> widgets = new ArrayList<>();
 
     public void render(GuiGraphics guiGraphics, int x, int y) {
-        var maxHeight = widgets.stream().mapToInt(Widget::getHeight).max().orElse(0);
+        int maxHeight = 0;
+        for (int i = 0, size = widgets.size(); i < size; i++) {
+            int h = widgets.get(i).getHeight();
+            if (h > maxHeight) {
+                maxHeight = h;
+            }
+        }
 
-        for (var widget : widgets) {
+        for (int i = 0, size = widgets.size(); i < size; i++) {
+            var widget = widgets.get(i);
             widget.render(
                     guiGraphics,
                     x,
                     Math.round(y + maxHeight / 2.f - widget.getHeight() / 2.f));
             x += widget.getWidth();
         }
-
     }
 
     interface Widget {

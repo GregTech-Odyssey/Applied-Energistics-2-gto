@@ -29,7 +29,6 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 import appeng.client.gui.Icon;
 import appeng.client.gui.style.Blitter;
@@ -77,17 +76,33 @@ public abstract class IconButton extends Button implements ITooltip {
             var yOffset = isHovered() ? 1 : 0;
 
             if (this.halfSize) {
-                if (!disableBackground) {
-                    Icon.TOOLBAR_BUTTON_BACKGROUND.getBlitter().dest(getX(), getY()).zOffset(10).blit(guiGraphics);
-                }
-                if (item != null) {
-                    guiGraphics.renderItem(new ItemStack(item), getX(), getY(), 0, 20);
-                } else if (icon != null) {
-                    Blitter blitter = icon.getBlitter();
+                var blitter = icon != null ? icon.getBlitter() : null;
+                boolean nativeHalfIcon = disableBackground && item == null && blitter != null
+                        && blitter.getSrcWidth() <= 8 && blitter.getSrcHeight() <= 8;
+                if (nativeHalfIcon) {
                     if (!this.active) {
                         blitter.opacity(0.5f);
                     }
                     blitter.dest(getX(), getY()).zOffset(20).blit(guiGraphics);
+                } else {
+                    var pose = guiGraphics.pose();
+                    pose.pushPose();
+                    pose.translate(getX(), getY(), 0.0F);
+                    pose.scale(0.5f, 0.5f, 1.f);
+                    if (!disableBackground) {
+                        Icon bgIcon = isHovered() ? Icon.TOOLBAR_BUTTON_BACKGROUND_HOVER
+                                : isFocused() ? Icon.TOOLBAR_BUTTON_BACKGROUND_FOCUS : Icon.TOOLBAR_BUTTON_BACKGROUND;
+                        bgIcon.getBlitter().dest(0, 0, 16, 16).zOffset(10).blit(guiGraphics);
+                    }
+                    if (item != null) {
+                        guiGraphics.renderItem(item.getDefaultInstance(), 0, 0, 0, 20);
+                    } else if (blitter != null) {
+                        if (!this.active) {
+                            blitter.opacity(0.5f);
+                        }
+                        blitter.dest(0, 0).zOffset(20).blit(guiGraphics);
+                    }
+                    pose.popPose();
                 }
             } else {
                 if (!disableBackground) {
@@ -99,7 +114,7 @@ public abstract class IconButton extends Button implements ITooltip {
                             .blit(guiGraphics);
                 }
                 if (item != null) {
-                    guiGraphics.renderItem(new ItemStack(item), getX(), getY() + 1 + yOffset, 0, 3);
+                    guiGraphics.renderItem(item.getDefaultInstance(), getX(), getY() + 1 + yOffset, 0, 3);
                 } else if (icon != null) {
                     Blitter blitter = icon.getBlitter();
                     if (!this.active) {

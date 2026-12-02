@@ -13,6 +13,14 @@
       }
     }
   },
+  "slots": {
+    "PLAYER_INVENTORY": {
+      "bottom": 85
+    },
+    "PLAYER_HOTBAR": {
+      "bottom": 27
+    }
+  },
   "widgets": {
     "scrollbar": {
       "left": 176,

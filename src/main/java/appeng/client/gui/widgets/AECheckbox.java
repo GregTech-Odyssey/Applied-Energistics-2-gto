@@ -83,21 +83,17 @@ public class AECheckbox extends AbstractButton {
     public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         Blitter icon;
         if (isRadio()) {
-            if (isMouseOver(mouseX, mouseY)) {
+            if (isHoveredOrFocused()) {
                 icon = isSelected() ? RADIO_CHECKED_FOCUS : RADIO_UNCHECKED_FOCUS;
             } else {
                 icon = isSelected() ? RADIO_CHECKED : RADIO_UNCHECKED;
             }
         } else {
-            if (isMouseOver(mouseX, mouseY) && !isFocused()) {
+            if (isHoveredOrFocused()) {
                 icon = isSelected() ? CHECKED_FOCUS : UNCHECKED_FOCUS;
             } else {
                 icon = isSelected() ? CHECKED : UNCHECKED;
             }
-        }
-
-        if (!isMouseOver(mouseX, mouseY)) {
-            setFocused(false);
         }
 
         var minecraft = Minecraft.getInstance();

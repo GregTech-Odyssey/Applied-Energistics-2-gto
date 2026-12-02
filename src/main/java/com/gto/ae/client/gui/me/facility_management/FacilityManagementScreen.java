@@ -638,6 +638,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
 
                 var btn = FacilityHighlightProvider.create(container.getFacilityPosition(), this.getPlayer());
                 if (btn != null) {
+                    btn.setDisableBackground(true);
                     btn.setVisibility(false);
                     this.highlightBtns.put(container.getFacilityUid(), this.addRenderableWidget(btn));
                 }
@@ -645,6 +646,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
                 var guiBtn = IconButton.simple(IconsExtended.OPEN_GUI, (b) -> {
                     menu.openGui(container.getFacilityUid());
                 });
+                guiBtn.setDisableBackground(true);
                 guiBtn.setTooltip(Tooltip.create(ExtendedLangs.OpenGuiOfThisFacility.text()
                         .append("\n")
                         .append(ExtendedLangs.OpenGuiOfThisFacilityTooltip.text().withStyle(ChatFormatting.GRAY))));
@@ -747,7 +749,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
     private static final int GUI_PADDING_Y = 6;
 
     private static final int GUI_HEADER_HEIGHT = 17 + V_SHIFT;
-    private static final int GUI_FOOTER_HEIGHT = 97;
+    private static final int GUI_FOOTER_HEIGHT = 101;
     private static final int COLUMNS = 9;
 
     /**

@@ -70,9 +70,7 @@ public final class StyleManager {
             throw new RuntimeException("Failed to read Screen JSON file: " + path, e);
         }
 
-        // We only require the final style-document to be fully valid,
-        // includes are allowed to be partially valid.
-        style.validate();
+        // Validation already ran before caching in loadStyleDocInternal.
         return style;
     }
 
