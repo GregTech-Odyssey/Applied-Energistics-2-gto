@@ -6,7 +6,6 @@ import java.util.List;
 import com.ultramega.ae2insertexportcard.AE2InsertExportCard;
 import com.ultramega.ae2insertexportcard.container.CardPlayerSlot;
 import com.ultramega.ae2insertexportcard.container.UpgradeContainerMenu;
-import com.ultramega.ae2insertexportcard.network.LockSlotUpdateMessage;
 import com.ultramega.ae2insertexportcard.network.UpgradeUpdateMessage;
 import com.ultramega.ae2insertexportcard.util.UpgradeType;
 
@@ -15,7 +14,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -46,15 +44,12 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
     private final SettingToggleButton<FuzzyMode> fuzzyMode;
 
     private final int[] selectedInventorySlots;
-    private boolean cancel = false;
-    private boolean dragging = false;
-    private int clickedSlotId = -1;
 
     public UpgradeScreen(UpgradeType type, UpgradeContainerMenu containerMenu, Inventory playerInventory,
             Component title, ScreenStyle style) {
         super(containerMenu, playerInventory, title, style);
         this.type = type;
-        this.selectedInventorySlots = containerMenu.getUpgradeHost().getSelectedInventorySlots();
+        this.selectedInventorySlots = containerMenu.getSelectedInventorySlots();
         this.widgets.add("upgrades",
                 new UpgradesPanel(menu.getSlots(SlotSemantics.UPGRADE), this::getCompatibleUpgrades));
 
@@ -101,15 +96,20 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
     @Override
     public boolean mouseClicked(double xCoord, double yCoord, int btn) {
         ItemStack itemstack = this.draggingItem.isEmpty() ? this.menu.getCarried() : this.draggingItem;
-        if (itemstack.isEmpty()) {
+        if (itemstack.isEmpty() && !hasShiftDown()) {
             Slot slot = findSlot(xCoord, yCoord);
             if (slot instanceof CardPlayerSlot) {
-                if (hasShiftDown() && !slot.getItem().isEmpty()) {
-                    cancel = true;
-                }
-                if (!cancel) {
-                    clickedSlotId = slot.index;
-                    AE2InsertExportCard.NETWORK_HANDLER.sendToServer(new LockSlotUpdateMessage(clickedSlotId, true));
+                int slotId = slot.getSlotIndex();
+                if (slotId >= 0 && slotId < selectedInventorySlots.length) {
+                    if (btn == 0) {
+                        increaseSelectedInventorySlot(type, slotId);
+                        sendUpdate();
+                        return true;
+                    } else if (btn == 1) {
+                        selectedInventorySlots[slotId] = 0;
+                        sendUpdate();
+                        return true;
+                    }
                 }
             }
         }
@@ -119,25 +119,6 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        Slot slot = findSlot(mouseX, mouseY);
-        if (!cancel && slot instanceof CardPlayerSlot) {
-            ItemStack itemstack = this.draggingItem.isEmpty() ? this.menu.getCarried() : this.draggingItem;
-            if ((!dragging || (slot.getItem().isEmpty() && slot.index == clickedSlotId)) && itemstack.isEmpty()) {
-                int slotId = slot.index - (18 + (type == UpgradeType.EXPORT ? 3 : 2));
-
-                if (button == 0) {
-                    increaseSelectedInventorySlot(type, slotId);
-                } else if (button == 1) {
-                    selectedInventorySlots[slotId] = 0;
-                }
-                sendUpdate();
-            }
-        }
-
-        cancel = false;
-        dragging = false;
-        clickedSlotId = -1;
-
         // Check mass select buttons
         boolean clickedStorage = isHovering(9 + (16 * 10), 77, 4, 5, mouseX, mouseY);
         boolean clickedHotbar = isHovering(9 + (16 * 10), 77 + (16 * 3) + 10, 4, 5, mouseX, mouseY);
@@ -169,17 +150,6 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
         } else {
             selectedInventorySlots[index] = selectedInventorySlots[index] == 0 ? 1 : 0;
         }
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        dragging = true;
-        ItemStack itemstack = this.draggingItem.isEmpty() ? this.menu.getCarried() : this.draggingItem;
-        if (clickedSlotId != -1 && itemstack.isEmpty()) {
-            slotClicked(this.menu.slots.get(clickedSlotId), clickedSlotId, button, ClickType.PICKUP);
-        }
-
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     public static void renderSlotHighlight(GuiGraphics graphics, UpgradeType type, Font font, int x, int y,

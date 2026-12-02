@@ -288,7 +288,9 @@ public class WirelessTerminalItem extends AEBasePoweredItem implements IMenuItem
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
         super.inventoryTick(stack, level, entity, slotId, isSelected);
-        InsertExportCardTicker.tick(this, stack, level, entity, slotId);
+        if (stack.getItem() == this) {
+            InsertExportCardTicker.tick(this, stack, level, entity, slotId);
+        }
     }
 
     private void onUpgradesChanged(ItemStack stack, IUpgradeInventory upgrades) {

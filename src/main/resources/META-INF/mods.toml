@@ -115,7 +115,7 @@ description="Adds Insert and Export Upgrade Cards for AE2 wireless terminals. Me
 [[dependencies.ae2insertexportcard]]
     modId="ae2"
     mandatory=true
-    versionRange="[15.0.0,16.0.0)"
+    versionRange="*"
     ordering="AFTER"
     side="BOTH"
 

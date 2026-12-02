@@ -26,6 +26,7 @@ import java.util.Set;
 import com.google.common.collect.Sets;
 import com.google.common.primitives.Ints;
 import com.ultramega.ae2insertexportcard.container.UpgradeContainerMenu;
+import com.ultramega.ae2insertexportcard.registry.ModItems;
 import com.ultramega.ae2insertexportcard.util.UpgradeInterface;
 import com.ultramega.ae2insertexportcard.util.UpgradeType;
 
@@ -68,6 +69,7 @@ import appeng.core.sync.packets.ConfigValuePacket;
 import appeng.core.sync.packets.MEInteractionPacket;
 import appeng.core.sync.packets.MEInventoryUpdatePacket;
 import appeng.helpers.InventoryAction;
+import appeng.helpers.WirelessTerminalMenuHost;
 import appeng.hooks.ticking.TickHandler;
 import appeng.me.helpers.ChannelPowerSrc;
 import appeng.menu.AEBaseMenu;
@@ -77,7 +79,6 @@ import appeng.menu.ToolboxMenu;
 import appeng.menu.guisync.GuiSync;
 import appeng.menu.implementations.MenuTypeBuilder;
 import appeng.menu.me.crafting.CraftAmountMenu;
-import appeng.menu.me.items.CraftingTermMenu;
 import appeng.menu.slot.AppEngSlot;
 import appeng.menu.slot.RestrictedInputSlot;
 import appeng.util.ConfigManager;
@@ -251,7 +252,7 @@ public class MEStorageMenu extends AEBaseMenu
             this.createPlayerInventorySlots(ip);
         }
 
-        if (menuType.equals(WIRELESS_TYPE) || this instanceof CraftingTermMenu) {
+        if (host instanceof WirelessTerminalMenuHost) {
             registerClientAction(ACTION_INSERT_MENU, () -> ae2InsertExportCard$openMenu(UpgradeType.INSERT));
             registerClientAction(ACTION_EXPORT_MENU, () -> ae2InsertExportCard$openMenu(UpgradeType.EXPORT));
         }
@@ -261,6 +262,11 @@ public class MEStorageMenu extends AEBaseMenu
     public void ae2InsertExportCard$openMenu(UpgradeType type) {
         if (isClientSide()) {
             sendClientAction(type == UpgradeType.INSERT ? ACTION_INSERT_MENU : ACTION_EXPORT_MENU);
+            return;
+        }
+        var requiredCard = type == UpgradeType.INSERT ? ModItems.INSERT_CARD.get() : ModItems.EXPORT_CARD.get();
+        if (!(host instanceof WirelessTerminalMenuHost wirelessHost)
+                || !wirelessHost.getUpgrades().isInstalled(requiredCard)) {
             return;
         }
         MenuOpener.open(

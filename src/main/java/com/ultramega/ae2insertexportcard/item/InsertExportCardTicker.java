@@ -25,7 +25,9 @@ import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.CalculationStrategy;
+import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.networking.crafting.ICraftingPlan;
+import appeng.api.networking.crafting.ICraftingService;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
@@ -40,14 +42,27 @@ import appeng.items.tools.powered.WirelessTerminalItem;
 import appeng.me.helpers.ChannelPowerSrc;
 import appeng.me.helpers.MachineSource;
 import appeng.me.helpers.PlayerSource;
+import appeng.menu.AEBaseMenu;
 import appeng.util.ConfigInventory;
 
 public final class InsertExportCardTicker {
 
-    // 按终端 ItemStack 隔离挂起的合成计划，仅在服务端主线程访问，终端回收时自动释放。
-    private static final WeakHashMap<ItemStack, PendingCraft> PENDING_CRAFTS = new WeakHashMap<>();
+    private static final int CRAFT_FAILURE_COOLDOWN_TICKS = 40;
+    private static final int CRAFT_SUBMIT_COOLDOWN_TICKS = 5;
 
-    private record PendingCraft(IGrid grid, AEKey what, Future<ICraftingPlan> future) {
+    // 按终端 ItemStack 隔离挂起的合成计划与冷却状态，仅在服务端主线程访问，终端回收时自动释放。
+    private static final WeakHashMap<ItemStack, CraftState> CRAFT_STATES = new WeakHashMap<>();
+
+    private static final class CraftState {
+        @Nullable
+        IGrid grid;
+        @Nullable
+        AEKey what;
+        @Nullable
+        Future<ICraftingPlan> future;
+        @Nullable
+        ICraftingLink activeLink;
+        long cooldownUntilTick;
     }
 
     private InsertExportCardTicker() {
@@ -68,10 +83,11 @@ public final class InsertExportCardTicker {
             return;
         }
 
-        // 仅在存在输入/输出卡时才解析网络、宿主与范围检查，避免普通无线终端每 tick 产生额外开销。
+        // 仅在存在输入/输出卡且至少勾选了一个槽位时才解析网络、宿主与范围检查，避免普通无线终端每 tick 产生额外开销。
         IGrid grid = null;
         WirelessTerminalMenuHost host = null;
         boolean resolved = false;
+        AEBaseMenu openAeMenu = player.containerMenu instanceof AEBaseMenu m ? m : null;
 
         for (int i = 0; i < tagList.size(); i++) {
             CompoundTag entry = tagList.getCompound(i);
@@ -85,13 +101,16 @@ public final class InsertExportCardTicker {
                 continue;
             }
             int[] selectedInventorySlots = cardTag.getIntArray(UpgradeHost.NBT_SELECTED_INVENTORY_SLOTS);
-            if (selectedInventorySlots.length == 0) {
+            if (!hasSelectedSlot(selectedInventorySlots)) {
                 continue;
             }
 
             if (!resolved) {
                 resolved = true;
-                grid = terminalItem.getLinkedGrid(stack, level, player);
+                if (terminalItem.getAECurrentPower(stack) <= 0) {
+                    return;
+                }
+                grid = terminalItem.getLinkedGrid(stack, level, null);
                 if (grid == null || grid.getStorageService() == null) {
                     return;
                 }
@@ -115,7 +134,8 @@ public final class InsertExportCardTicker {
             boolean fuzzyInstalled = upgrades.isInstalled(AEItems.FUZZY_CARD);
             boolean speedInstalled = upgrades.isInstalled(AEItems.SPEED_CARD);
             boolean craftingInstalled = upgrades.isInstalled(AEItems.CRAFTING_CARD);
-            FuzzyMode fuzzyMode = parseFuzzyMode(upgrade.getOrCreateTag().getString("fuzzy_mode"));
+            CompoundTag upgradeTag = upgrade.getTag();
+            FuzzyMode fuzzyMode = parseFuzzyMode(upgradeTag != null ? upgradeTag.getString("fuzzy_mode") : "");
 
             ConfigInventory filterConfig = ConfigInventory.configTypes(18, null);
             filterConfig.readFromChildTag(cardTag, "filterConfig");
@@ -130,7 +150,7 @@ public final class InsertExportCardTicker {
                     }
                 }
             } else if (craftingInstalled) {
-                pollPendingCraft(stack, grid);
+                pollPendingCraft(stack, grid, level);
             }
 
             var storage = grid.getStorageService().getInventory();
@@ -140,9 +160,13 @@ public final class InsertExportCardTicker {
                     ? player.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElse(null)
                     : null;
 
-            for (int j = 0; j < selectedInventorySlots.length; j++) {
+            int invLimit = Math.min(selectedInventorySlots.length, player.getInventory().items.size());
+            for (int j = 0; j < invLimit; j++) {
                 int selected = selectedInventorySlots[j];
                 if (selected < 1) {
+                    continue;
+                }
+                if (openAeMenu != null && openAeMenu.isPlayerInventorySlotLocked(j)) {
                     continue;
                 }
                 ItemStack itemInInventory = player.getInventory().getItem(j);
@@ -155,9 +179,11 @@ public final class InsertExportCardTicker {
                         continue;
                     }
 
-                    // Import Fluids: 仅导入与过滤器中流体类型匹配的流体，并同步容器变化。
+                    // Import Fluids: 拆单容器处理，避免堆叠流体容器被直接覆写。
                     if (hasFluidFilter) {
-                        var fluidCap = itemInInventory.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
+                        ItemStack singleContainer = itemInInventory.getCount() == 1 ? itemInInventory
+                                : itemInInventory.copyWithCount(1);
+                        var fluidCap = singleContainer.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
                         if (fluidCap.isPresent()) {
                             var fluidItem = fluidCap.orElseThrow(IllegalStateException::new);
                             FluidStack simulated = fluidItem.drain(Integer.MAX_VALUE,
@@ -177,10 +203,19 @@ public final class InsertExportCardTicker {
                                             StorageHelper.poweredInsert(powerSrc, storage, aeFluidKey,
                                                     drained.getAmount(), source, Actionable.MODULATE);
                                             ItemStack updatedContainer = fluidItem.getContainer();
-                                            if (updatedContainer != itemInInventory) {
-                                                player.getInventory().setItem(j, updatedContainer);
-                                                itemInInventory = updatedContainer;
+                                            if (itemInInventory.getCount() == 1) {
+                                                if (updatedContainer != itemInInventory) {
+                                                    player.getInventory().setItem(j, updatedContainer);
+                                                    itemInInventory = updatedContainer;
+                                                } else {
+                                                    player.getInventory().setChanged();
+                                                }
                                             } else {
+                                                itemInInventory.shrink(1);
+                                                if (!updatedContainer.isEmpty()
+                                                        && !player.getInventory().add(updatedContainer)) {
+                                                    player.drop(updatedContainer, false);
+                                                }
                                                 player.getInventory().setChanged();
                                             }
                                             player.containerMenu.broadcastChanges();
@@ -223,26 +258,89 @@ public final class InsertExportCardTicker {
                         continue;
                     }
 
-                    var fluidCap = itemInInventory.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
-                    boolean acceptsFluid = fluidCap.isPresent();
-                    AEItemKey what = itemInInventory.isEmpty() ? null : AEItemKey.of(itemInInventory);
-                    if (!acceptsFluid && what != null
-                            && !(fuzzyInstalled ? what.fuzzyEquals(filter.what(), fuzzyMode)
-                                    : what.equals(filter.what()))) {
-                        continue;
-                    }
+                    if (filter.what() instanceof AEFluidKey filterFluid) {
+                        if (itemInInventory.isEmpty()) {
+                            continue;
+                        }
+                        ItemStack singleContainer = itemInInventory.getCount() == 1 ? itemInInventory
+                                : itemInInventory.copyWithCount(1);
+                        var fluidCap = singleContainer.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
+                        if (!fluidCap.isPresent()) {
+                            continue;
+                        }
 
-                    AEKey toExportKey;
-                    if (!acceptsFluid && what != null) {
-                        toExportKey = what;
-                    } else {
-                        toExportKey = fuzzyInstalled ? findFirstFuzzy(grid, filter.what(), fuzzyMode) : filter.what();
-                    }
-                    if (toExportKey == null) {
-                        continue;
-                    }
+                        AEKey toExportKey = fuzzyInstalled ? findFirstFuzzy(grid, filterFluid, fuzzyMode) : filterFluid;
+                        if (!(toExportKey instanceof AEFluidKey fuzzyFluid)) {
+                            continue;
+                        }
 
-                    if (!acceptsFluid && toExportKey instanceof AEItemKey fuzzyItem) {
+                        int stackInteractionSize = speedInstalled ? AEFluidKey.AMOUNT_BUCKET * 64
+                                : AEFluidKey.AMOUNT_BUCKET;
+                        long extracted = StorageHelper.poweredExtraction(powerSrc, storage, fuzzyFluid,
+                                stackInteractionSize, source, Actionable.SIMULATE);
+                        if (extracted <= 0) {
+                            continue;
+                        }
+                        var fluidItem = fluidCap.orElseThrow(IllegalStateException::new);
+                        int amount = fluidItem.fill(fuzzyFluid.toStack((int) extracted),
+                                IFluidHandler.FluidAction.SIMULATE);
+                        if (amount > 0) {
+                            long actualExtracted = StorageHelper.poweredExtraction(powerSrc, storage, fuzzyFluid,
+                                    amount, source, Actionable.MODULATE);
+                            if (actualExtracted > 0) {
+                                int filled = fluidItem.fill(fuzzyFluid.toStack((int) actualExtracted),
+                                        IFluidHandler.FluidAction.EXECUTE);
+                                if (filled < actualExtracted) {
+                                    StorageHelper.poweredInsert(powerSrc, storage, fuzzyFluid,
+                                            actualExtracted - filled, source, Actionable.MODULATE);
+                                }
+                                if (filled > 0) {
+                                    ItemStack updatedContainer = fluidItem.getContainer();
+                                    if (itemInInventory.getCount() == 1) {
+                                        if (updatedContainer != itemInInventory) {
+                                            player.getInventory().setItem(j, updatedContainer);
+                                        } else {
+                                            player.getInventory().setChanged();
+                                        }
+                                    } else {
+                                        itemInInventory.shrink(1);
+                                        if (!updatedContainer.isEmpty()
+                                                && !player.getInventory().add(updatedContainer)) {
+                                            player.drop(updatedContainer, false);
+                                        }
+                                        player.getInventory().setChanged();
+                                    }
+                                    player.containerMenu.broadcastChanges();
+                                }
+                            }
+                        }
+                    } else if (filter.what() instanceof AEItemKey filterItem) {
+                        if (!itemInInventory.isEmpty()
+                                && itemInInventory.getCount() >= itemInInventory.getMaxStackSize()) {
+                            continue;
+                        }
+
+                        AEItemKey what = itemInInventory.isEmpty() ? null : AEItemKey.of(itemInInventory);
+                        if (what != null && !(fuzzyInstalled ? what.fuzzyEquals(filterItem, fuzzyMode)
+                                : what.equals(filterItem))) {
+                            continue;
+                        }
+
+                        AEKey toExportKey;
+                        if (what != null) {
+                            toExportKey = what;
+                        } else if (fuzzyInstalled) {
+                            toExportKey = findFirstFuzzy(grid, filterItem, fuzzyMode);
+                            if (toExportKey == null && craftingInstalled) {
+                                toExportKey = filterItem;
+                            }
+                        } else {
+                            toExportKey = filterItem;
+                        }
+                        if (!(toExportKey instanceof AEItemKey fuzzyItem)) {
+                            continue;
+                        }
+
                         int stackInteractionSize = speedInstalled ? 64 : 1;
                         int maxStackSize = Math.min(fuzzyItem.getMaxStackSize(), playerInventory.getSlotLimit(j));
                         int maxExtract = Math.min(stackInteractionSize, maxStackSize - itemInInventory.getCount());
@@ -257,53 +355,36 @@ public final class InsertExportCardTicker {
                             continue;
                         }
 
-                        long extracted = StorageHelper.poweredExtraction(powerSrc, storage, toExportKey, canInsert,
+                        long extracted = StorageHelper.poweredExtraction(powerSrc, storage, fuzzyItem, canInsert,
                                 source, Actionable.MODULATE);
                         if (extracted <= 0) {
                             if (craftingInstalled) {
-                                tryRequestCraft(stack, grid, level, filter.what(), canInsert);
+                                tryRequestCraft(stack, grid, level, filterItem, canInsert);
                             }
                             continue;
                         }
 
                         ItemStack remaining = playerInventory.insertItem(j, fuzzyItem.toStack((int) extracted), false);
                         if (!remaining.isEmpty()) {
-                            StorageHelper.poweredInsert(powerSrc, storage, toExportKey, remaining.getCount(), source,
+                            StorageHelper.poweredInsert(powerSrc, storage, fuzzyItem, remaining.getCount(), source,
                                     Actionable.MODULATE);
                         }
                         if (remaining.getCount() < extracted) {
                             player.containerMenu.broadcastChanges();
                         }
-                    } else if (acceptsFluid && toExportKey instanceof AEFluidKey fuzzyFluid) {
-                        int stackInteractionSize = speedInstalled ? AEFluidKey.AMOUNT_BUCKET * 64
-                                : AEFluidKey.AMOUNT_BUCKET;
-                        long extracted = StorageHelper.poweredExtraction(powerSrc, storage, toExportKey,
-                                stackInteractionSize, source, Actionable.SIMULATE);
-                        if (extracted <= 0) {
-                            continue;
-                        }
-                        var fluidItem = fluidCap.orElseThrow(IllegalStateException::new);
-                        int amount = fluidItem.fill(fuzzyFluid.toStack((int) extracted),
-                                IFluidHandler.FluidAction.SIMULATE);
-                        if (amount > 0) {
-                            long actualExtracted = StorageHelper.poweredExtraction(powerSrc, storage, toExportKey,
-                                    amount, source, Actionable.MODULATE);
-                            if (actualExtracted > 0) {
-                                fluidItem.fill(fuzzyFluid.toStack((int) actualExtracted),
-                                        IFluidHandler.FluidAction.EXECUTE);
-                                ItemStack updatedContainer = fluidItem.getContainer();
-                                if (updatedContainer != itemInInventory) {
-                                    player.getInventory().setItem(j, updatedContainer);
-                                } else {
-                                    player.getInventory().setChanged();
-                                }
-                                player.containerMenu.broadcastChanges();
-                            }
-                        }
                     }
                 }
             }
         }
+    }
+
+    private static boolean hasSelectedSlot(int[] selectedInventorySlots) {
+        for (int selected : selectedInventorySlots) {
+            if (selected >= 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static FuzzyMode parseFuzzyMode(String name) {
@@ -333,9 +414,17 @@ public final class InsertExportCardTicker {
 
     private static boolean matchesFilter(ConfigInventory filterConfig, AEKey what, boolean fuzzyInstalled,
             FuzzyMode fuzzyMode) {
+        if (!fuzzyInstalled) {
+            for (int index = 0; index < filterConfig.size(); index++) {
+                GenericStack filter = filterConfig.getStack(index);
+                if (filter != null && what.equals(filter.what())) {
+                    return true;
+                }
+            }
+            return false;
+        }
         for (var entry : filterConfig.getAvailableStacks().findFuzzy(what, fuzzyMode)) {
-            AEKey key = entry.getKey();
-            if (fuzzyInstalled ? what.fuzzyEquals(key, fuzzyMode) : what.equals(key)) {
+            if (what.fuzzyEquals(entry.getKey(), fuzzyMode)) {
                 return true;
             }
         }
@@ -350,48 +439,93 @@ public final class InsertExportCardTicker {
         return null;
     }
 
-    private static void pollPendingCraft(ItemStack terminalStack, IGrid grid) {
-        PendingCraft pending = PENDING_CRAFTS.get(terminalStack);
-        if (pending == null) {
+    private static boolean isAlreadyCrafting(ICraftingService craftingService, @Nullable CraftState state, AEKey what) {
+        if (state != null && state.activeLink != null) {
+            if (!state.activeLink.isDone() && !state.activeLink.isCanceled()) {
+                return true;
+            }
+            state.activeLink = null;
+        }
+        if (craftingService.getRequestedAmount(what) > 0) {
+            return true;
+        }
+        for (var cpu : craftingService.getCpus()) {
+            if (!cpu.isBusy()) {
+                continue;
+            }
+            var jobStatus = cpu.getJobStatus();
+            if (jobStatus != null && what.equals(jobStatus.crafting().what())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void pollPendingCraft(ItemStack terminalStack, IGrid grid, Level level) {
+        CraftState state = CRAFT_STATES.get(terminalStack);
+        if (state == null || state.future == null) {
             return;
         }
-        if (pending.grid() != grid) {
-            pending.future().cancel(false);
-            PENDING_CRAFTS.remove(terminalStack);
+        if (state.grid != grid) {
+            state.future.cancel(false);
+            state.future = null;
+            state.grid = null;
+            state.what = null;
+            state.activeLink = null;
             return;
         }
-        if (!pending.future().isDone()) {
+        if (!state.future.isDone()) {
             return;
         }
-        PENDING_CRAFTS.remove(terminalStack);
-        if (pending.future().isCancelled()) {
+        Future<ICraftingPlan> doneFuture = state.future;
+        AEKey what = state.what;
+        state.future = null;
+        if (doneFuture.isCancelled() || what == null) {
             return;
         }
         var craftingService = grid.getCraftingService();
-        if (craftingService.getRequestedAmount(pending.what()) > 0) {
+        if (isAlreadyCrafting(craftingService, state, what)) {
             return;
         }
+        long now = level.getGameTime();
         try {
-            ICraftingPlan plan = pending.future().get();
-            if (plan != null) {
-                craftingService.submitJob(plan, null, null, false, new MachineSource(grid::getPivot));
+            ICraftingPlan plan = doneFuture.get();
+            if (plan == null || plan.simulation()) {
+                state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
+                return;
+            }
+            var result = craftingService.submitJob(plan, null, null, false, new MachineSource(grid::getPivot));
+            if (result.successful()) {
+                state.activeLink = result.link();
+                state.cooldownUntilTick = now + CRAFT_SUBMIT_COOLDOWN_TICKS;
+            } else {
+                state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
             }
         } catch (InterruptedException | ExecutionException ignored) {
-            // 合成计划计算失败时丢弃旧任务，等待后续 tick 按需重新发起。
+            state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
         }
     }
 
     private static void tryRequestCraft(ItemStack terminalStack, IGrid grid, Level level, AEKey what, int size) {
-        if (PENDING_CRAFTS.containsKey(terminalStack)) {
-            return;
+        long now = level.getGameTime();
+        CraftState state = CRAFT_STATES.get(terminalStack);
+        if (state != null) {
+            if (state.future != null || now < state.cooldownUntilTick) {
+                return;
+            }
         }
         var craftingService = grid.getCraftingService();
-        if (!craftingService.isCraftable(what) || craftingService.getRequestedAmount(what) > 0) {
+        if (!craftingService.isCraftable(what) || isAlreadyCrafting(craftingService, state, what)) {
             return;
         }
+        if (state == null) {
+            state = new CraftState();
+            CRAFT_STATES.put(terminalStack, state);
+        }
         var src = new MachineSource(grid::getPivot);
-        Future<ICraftingPlan> future = craftingService.beginCraftingCalculation(level, () -> src, what, size,
+        state.grid = grid;
+        state.what = what;
+        state.future = craftingService.beginCraftingCalculation(level, () -> src, what, size,
                 CalculationStrategy.CRAFT_LESS);
-        PENDING_CRAFTS.put(terminalStack, new PendingCraft(grid, what, future));
     }
 }

@@ -74,13 +74,13 @@ import appeng.core.localization.GuiText;
 import appeng.core.sync.network.NetworkHandler;
 import appeng.core.sync.packets.ConfigValuePacket;
 import appeng.core.sync.packets.SwitchGuisPacket;
+import appeng.helpers.WirelessTerminalMenuHost;
 import appeng.integration.abstraction.ItemListMod;
 import appeng.items.storage.ViewCellItem;
 import appeng.menu.SlotSemantics;
 import appeng.menu.me.common.GridInventoryEntry;
 import appeng.menu.me.common.MEStorageMenu;
 import appeng.menu.me.crafting.CraftingStatusMenu;
-import appeng.menu.me.items.CraftingTermMenu;
 import appeng.util.IConfigManagerListener;
 import appeng.util.Platform;
 import appeng.util.prioritylist.IPartitionList;
@@ -111,6 +111,11 @@ public class MEStorageScreen<C extends MEStorageMenu>
     private final SettingToggleButton<SortDir> sortDirToggle;
     private final ToggleButton manualPinnedRowToggle;
     private final ToggleButton freezeUpdatesToggle;
+    private static final ResourceLocation INSERT_CARD_TEXTURE = new ResourceLocation(AE2InsertExportCard.MOD_ID,
+            "textures/item/insert_card.png");
+    private static final ResourceLocation EXPORT_CARD_TEXTURE = new ResourceLocation(AE2InsertExportCard.MOD_ID,
+            "textures/item/export_card.png");
+
     @Nullable
     private UpgradeItemButton insertCardButton;
     @Nullable
@@ -245,16 +250,16 @@ public class MEStorageScreen<C extends MEStorageMenu>
             ItemListMod.setSearchText("");
         }
 
-        if (menu.getType().equals(MEStorageMenu.WIRELESS_TYPE) || menu instanceof CraftingTermMenu) {
+        if (menu.getHost() instanceof WirelessTerminalMenuHost) {
             this.insertCardButton = new UpgradeItemButton(
                     btn -> menu.ae2InsertExportCard$openMenu(UpgradeType.INSERT),
-                    new ResourceLocation(AE2InsertExportCard.MOD_ID, "textures/item/insert_card.png"));
+                    INSERT_CARD_TEXTURE);
             this.insertCardButton.setMessage(Component.translatable(ModItems.INSERT_CARD.get().getDescriptionId()));
             this.addToLeftToolbar(this.insertCardButton);
 
             this.exportCardButton = new UpgradeItemButton(
                     btn -> menu.ae2InsertExportCard$openMenu(UpgradeType.EXPORT),
-                    new ResourceLocation(AE2InsertExportCard.MOD_ID, "textures/item/export_card.png"));
+                    EXPORT_CARD_TEXTURE);
             this.exportCardButton.setMessage(Component.translatable(ModItems.EXPORT_CARD.get().getDescriptionId()));
             this.addToLeftToolbar(this.exportCardButton);
         }

@@ -19,7 +19,7 @@ public class UpgradeUpdateMessage {
     }
 
     public static UpgradeUpdateMessage decode(FriendlyByteBuf buf) {
-        return new UpgradeUpdateMessage(buf.readInt(), buf.readVarIntArray());
+        return new UpgradeUpdateMessage(buf.readInt(), buf.readVarIntArray(Inventory.INVENTORY_SIZE));
     }
 
     public static void encode(UpgradeUpdateMessage message, FriendlyByteBuf buf) {
@@ -32,7 +32,7 @@ public class UpgradeUpdateMessage {
         if (player != null && message.selectedInventorySlots.length == Inventory.INVENTORY_SIZE) {
             ctx.get().enqueueWork(() -> {
                 if (player.containerMenu instanceof UpgradeContainerMenu containerMenu) {
-                    containerMenu.getUpgradeHost().setSelectedInventorySlots(message.selectedInventorySlots);
+                    containerMenu.updateSelectedInventorySlots(message.selectedInventorySlots);
                 }
             });
         }
