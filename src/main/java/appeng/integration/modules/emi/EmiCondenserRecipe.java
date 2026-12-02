@@ -48,7 +48,7 @@ class EmiCondenserRecipe extends BasicEmiRecipe {
     @Override
     public void addWidgets(WidgetHolder widgets) {
 
-        var background = AppEng.makeId("textures/guis/condenser.png");
+        var background = AppEng.makeId("textures/guis/emi_condenser.png");
         widgets.addTexture(background, 0, 0, 96, 48, 48, 25);
 
         var statesLocation = AppEng.makeId("textures/guis/states.png");

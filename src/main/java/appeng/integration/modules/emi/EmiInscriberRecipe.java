@@ -43,7 +43,7 @@ class EmiInscriberRecipe extends BasicEmiRecipe {
 
     @Override
     public void addWidgets(WidgetHolder widgets) {
-        ResourceLocation background = AppEng.makeId("textures/guis/inscriber.png");
+        ResourceLocation background = AppEng.makeId("textures/guis/emi_inscriber.png");
 
         widgets.addTexture(background, 0, 0, 97, 64, 44, 15);
 
