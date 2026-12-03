@@ -14,6 +14,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -22,6 +23,7 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
@@ -54,8 +56,11 @@ public final class InsertExportCardTicker {
     private static final int CRAFT_SUBMIT_COOLDOWN_TICKS = 5;
     private static final CardConfig[] EMPTY_CARDS = new CardConfig[0];
 
-    // 按终端 ItemStack 隔离缓存的宿主、卡配置与合成状态，仅在服务端主线程访问，终端回收时自动释放。
+    // 按终端 ItemStack 隔离卡配置与合成状态（仅在服务端主线程访问）；值不持有 ItemStack/Player 引用，终端回收时自动释放。
     private static final WeakHashMap<ItemStack, TerminalState> STATES = new WeakHashMap<>();
+
+    // 宿主缓存归属服务端玩家生命周期，在登出、实体替换与停服事件中显式清理，避免反向强引用 STATES 弱键。
+    private static final Reference2ObjectOpenHashMap<ServerPlayer, HostCache> HOST_CACHE = new Reference2ObjectOpenHashMap<>();
 
     private static final class TerminalState {
         // AppEngInternalInventory.writeToNBT 每次修改升级栏都会创建新的 ListTag，引用比较即可精确感知变更。
@@ -63,12 +68,20 @@ public final class InsertExportCardTicker {
         ListTag cachedUpgradesTag;
         CardConfig[] cachedCards = EMPTY_CARDS;
         @Nullable
-        ServerPlayer hostPlayer;
-        int hostSlotId = -1;
-        @Nullable
-        WirelessTerminalMenuHost cachedHost;
-        @Nullable
         AEKeyObjectMap<AEKey, CraftState> craftStates;
+    }
+
+    private static final class HostCache {
+        int slotId;
+        @Nullable
+        ListTag upgradesTag;
+        WirelessTerminalMenuHost host;
+
+        HostCache(int slotId, ListTag upgradesTag, WirelessTerminalMenuHost host) {
+            this.slotId = slotId;
+            this.upgradesTag = upgradesTag;
+            this.host = host;
+        }
     }
 
     private static final class CardConfig {
@@ -110,6 +123,16 @@ public final class InsertExportCardTicker {
     private InsertExportCardTicker() {
     }
 
+    public static void removePlayer(Player player) {
+        if (player instanceof ServerPlayer serverPlayer) {
+            HOST_CACHE.remove(serverPlayer);
+        }
+    }
+
+    public static void clearHosts() {
+        HOST_CACHE.clear();
+    }
+
     public static void tick(WirelessTerminalItem terminalItem, ItemStack stack, Level level,
             Entity entity, int slotId) {
         if (level.isClientSide() || !(entity instanceof ServerPlayer player)) {
@@ -133,8 +156,6 @@ public final class InsertExportCardTicker {
         if (state.cachedUpgradesTag != tagList) {
             state.cachedUpgradesTag = tagList;
             state.cachedCards = parseCards(tagList);
-            // 升级栏变化可能涉及量子桥卡等宿主依赖，一并刷新宿主缓存。
-            state.cachedHost = null;
         }
         CardConfig[] cards = state.cachedCards;
         if (cards.length == 0) {
@@ -149,18 +170,25 @@ public final class InsertExportCardTicker {
             return;
         }
 
-        WirelessTerminalMenuHost host = state.cachedHost;
-        if (host == null || state.hostPlayer != player || state.hostSlotId != slotId
-                || host.getItemStack() != stack) {
+        HostCache hostCache = HOST_CACHE.get(player);
+        WirelessTerminalMenuHost host;
+        if (hostCache != null && hostCache.slotId == slotId && hostCache.upgradesTag == tagList
+                && hostCache.host.getItemStack() == stack) {
+            host = hostCache.host;
+        } else {
             if (!(terminalItem.getMenuHost(player, slotId, stack,
                     null) instanceof WirelessTerminalMenuHost menuHost)) {
-                state.cachedHost = null;
+                HOST_CACHE.remove(player);
                 return;
             }
             host = menuHost;
-            state.cachedHost = menuHost;
-            state.hostPlayer = player;
-            state.hostSlotId = slotId;
+            if (hostCache == null) {
+                HOST_CACHE.put(player, new HostCache(slotId, tagList, menuHost));
+            } else {
+                hostCache.slotId = slotId;
+                hostCache.upgradesTag = tagList;
+                hostCache.host = menuHost;
+            }
         }
         if (!host.rangeCheck()) {
             return;
