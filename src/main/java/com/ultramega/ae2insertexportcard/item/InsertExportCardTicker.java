@@ -21,6 +21,8 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
 
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+
 import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import appeng.api.networking.IGrid;
@@ -32,6 +34,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyObjectMap;
 import appeng.api.stacks.GenericStack;
 import appeng.api.storage.StorageHelper;
 import appeng.api.upgrades.IUpgradeInventory;
@@ -49,15 +52,54 @@ public final class InsertExportCardTicker {
 
     private static final int CRAFT_FAILURE_COOLDOWN_TICKS = 40;
     private static final int CRAFT_SUBMIT_COOLDOWN_TICKS = 5;
+    private static final CardConfig[] EMPTY_CARDS = new CardConfig[0];
 
-    // 按终端 ItemStack 隔离挂起的合成计划与冷却状态，仅在服务端主线程访问，终端回收时自动释放。
-    private static final WeakHashMap<ItemStack, CraftState> CRAFT_STATES = new WeakHashMap<>();
+    // 按终端 ItemStack 隔离缓存的宿主、卡配置与合成状态，仅在服务端主线程访问，终端回收时自动释放。
+    private static final WeakHashMap<ItemStack, TerminalState> STATES = new WeakHashMap<>();
+
+    private static final class TerminalState {
+        // AppEngInternalInventory.writeToNBT 每次修改升级栏都会创建新的 ListTag，引用比较即可精确感知变更。
+        @Nullable
+        ListTag cachedUpgradesTag;
+        CardConfig[] cachedCards = EMPTY_CARDS;
+        @Nullable
+        ServerPlayer hostPlayer;
+        int hostSlotId = -1;
+        @Nullable
+        WirelessTerminalMenuHost cachedHost;
+        @Nullable
+        AEKeyObjectMap<AEKey, CraftState> craftStates;
+    }
+
+    private static final class CardConfig {
+        final boolean isInsertUpgrade;
+        final int[] selectedInventorySlots;
+        final boolean invertFilter;
+        final boolean fuzzyInstalled;
+        final boolean speedInstalled;
+        final boolean craftingInstalled;
+        final FuzzyMode fuzzyMode;
+        final ConfigInventory filterConfig;
+        final boolean hasFluidFilter;
+
+        CardConfig(boolean isInsertUpgrade, int[] selectedInventorySlots, boolean invertFilter,
+                boolean fuzzyInstalled, boolean speedInstalled, boolean craftingInstalled,
+                FuzzyMode fuzzyMode, ConfigInventory filterConfig, boolean hasFluidFilter) {
+            this.isInsertUpgrade = isInsertUpgrade;
+            this.selectedInventorySlots = selectedInventorySlots;
+            this.invertFilter = invertFilter;
+            this.fuzzyInstalled = fuzzyInstalled;
+            this.speedInstalled = speedInstalled;
+            this.craftingInstalled = craftingInstalled;
+            this.fuzzyMode = fuzzyMode;
+            this.filterConfig = filterConfig;
+            this.hasFluidFilter = hasFluidFilter;
+        }
+    }
 
     private static final class CraftState {
         @Nullable
         IGrid grid;
-        @Nullable
-        AEKey what;
         @Nullable
         Future<ICraftingPlan> future;
         @Nullable
@@ -83,82 +125,81 @@ public final class InsertExportCardTicker {
             return;
         }
 
-        // 仅在存在输入/输出卡且至少勾选了一个槽位时才解析网络、宿主与范围检查，避免普通无线终端每 tick 产生额外开销。
-        IGrid grid = null;
-        WirelessTerminalMenuHost host = null;
-        boolean resolved = false;
-        AEBaseMenu openAeMenu = player.containerMenu instanceof AEBaseMenu m ? m : null;
+        TerminalState state = STATES.get(stack);
+        if (state == null) {
+            state = new TerminalState();
+            STATES.put(stack, state);
+        }
+        if (state.cachedUpgradesTag != tagList) {
+            state.cachedUpgradesTag = tagList;
+            state.cachedCards = parseCards(tagList);
+            // 升级栏变化可能涉及量子桥卡等宿主依赖，一并刷新宿主缓存。
+            state.cachedHost = null;
+        }
+        CardConfig[] cards = state.cachedCards;
+        if (cards.length == 0) {
+            return;
+        }
 
-        for (int i = 0; i < tagList.size(); i++) {
-            CompoundTag entry = tagList.getCompound(i);
-            String id = entry.getString("id");
-            boolean isInsertUpgrade = AE2InsertExportCard.INSERT_CARD_ID.equals(id);
-            boolean isExportUpgrade = !isInsertUpgrade && AE2InsertExportCard.EXPORT_CARD_ID.equals(id);
-            if (!isInsertUpgrade && !isExportUpgrade) {
-                continue;
-            }
-            if (!(entry.get("tag") instanceof CompoundTag cardTag)) {
-                continue;
-            }
-            int[] selectedInventorySlots = cardTag.getIntArray(UpgradeHost.NBT_SELECTED_INVENTORY_SLOTS);
-            if (!hasSelectedSlot(selectedInventorySlots)) {
-                continue;
-            }
+        if (terminalItem.getAECurrentPower(stack) <= 0) {
+            return;
+        }
+        IGrid grid = terminalItem.getLinkedGrid(stack, level, null);
+        if (grid == null || grid.getStorageService() == null) {
+            return;
+        }
 
-            if (!resolved) {
-                resolved = true;
-                if (terminalItem.getAECurrentPower(stack) <= 0) {
-                    return;
-                }
-                grid = terminalItem.getLinkedGrid(stack, level, null);
-                if (grid == null || grid.getStorageService() == null) {
-                    return;
-                }
-                if (!(terminalItem.getMenuHost(player, slotId, stack,
-                        null) instanceof WirelessTerminalMenuHost menuHost)
-                        || !menuHost.rangeCheck()) {
-                    return;
-                }
-                host = menuHost;
-            }
-
-            var node = host.getActionableNode();
-            if (node == null) {
+        WirelessTerminalMenuHost host = state.cachedHost;
+        if (host == null || state.hostPlayer != player || state.hostSlotId != slotId
+                || host.getItemStack() != stack) {
+            if (!(terminalItem.getMenuHost(player, slotId, stack,
+                    null) instanceof WirelessTerminalMenuHost menuHost)) {
+                state.cachedHost = null;
                 return;
             }
+            host = menuHost;
+            state.cachedHost = menuHost;
+            state.hostPlayer = player;
+            state.hostSlotId = slotId;
+        }
+        if (!host.rangeCheck()) {
+            return;
+        }
 
-            int upgradeSlot = entry.getInt("Slot");
-            ItemStack upgrade = host.getUpgrades().getStackInSlot(upgradeSlot);
-            IUpgradeInventory upgrades = UpgradeInventories.forItem(upgrade, 3, null);
-            boolean invertFilter = upgrades.isInstalled(AEItems.INVERTER_CARD);
-            boolean fuzzyInstalled = upgrades.isInstalled(AEItems.FUZZY_CARD);
-            boolean speedInstalled = upgrades.isInstalled(AEItems.SPEED_CARD);
-            boolean craftingInstalled = upgrades.isInstalled(AEItems.CRAFTING_CARD);
-            CompoundTag upgradeTag = upgrade.getTag();
-            FuzzyMode fuzzyMode = parseFuzzyMode(upgradeTag != null ? upgradeTag.getString("fuzzy_mode") : "");
+        var node = host.getActionableNode();
+        if (node == null) {
+            return;
+        }
 
-            ConfigInventory filterConfig = ConfigInventory.configTypes(18, null);
-            filterConfig.readFromChildTag(cardTag, "filterConfig");
+        var storage = grid.getStorageService().getInventory();
+        var powerSrc = new ChannelPowerSrc(node, grid.getEnergyService());
+        IActionSource source = new PlayerSource(player);
+        AEBaseMenu openAeMenu = player.containerMenu instanceof AEBaseMenu m ? m : null;
+        IItemHandler playerInventory = null;
+        boolean craftPolled = false;
 
-            boolean hasFluidFilter = false;
-            if (isInsertUpgrade) {
-                for (int index = 0; index < filterConfig.size(); index++) {
-                    GenericStack filter = filterConfig.getStack(index);
-                    if (filter != null && filter.what() instanceof AEFluidKey) {
-                        hasFluidFilter = true;
-                        break;
+        for (CardConfig card : cards) {
+            boolean isInsertUpgrade = card.isInsertUpgrade;
+            if (!isInsertUpgrade) {
+                if (card.craftingInstalled && !craftPolled) {
+                    craftPolled = true;
+                    pollPendingCrafts(state, grid, level);
+                }
+                if (playerInventory == null) {
+                    playerInventory = player.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElse(null);
+                    if (playerInventory == null) {
+                        continue;
                     }
                 }
-            } else if (craftingInstalled) {
-                pollPendingCraft(stack, grid, level);
             }
 
-            var storage = grid.getStorageService().getInventory();
-            var powerSrc = new ChannelPowerSrc(node, grid.getEnergyService());
-            IActionSource source = new PlayerSource(player);
-            IItemHandler playerInventory = isExportUpgrade
-                    ? player.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElse(null)
-                    : null;
+            int[] selectedInventorySlots = card.selectedInventorySlots;
+            ConfigInventory filterConfig = card.filterConfig;
+            boolean invertFilter = card.invertFilter;
+            boolean fuzzyInstalled = card.fuzzyInstalled;
+            boolean speedInstalled = card.speedInstalled;
+            boolean craftingInstalled = card.craftingInstalled;
+            FuzzyMode fuzzyMode = card.fuzzyMode;
 
             int invLimit = Math.min(selectedInventorySlots.length, player.getInventory().items.size());
             for (int j = 0; j < invLimit; j++) {
@@ -179,8 +220,9 @@ public final class InsertExportCardTicker {
                         continue;
                     }
 
-                    // Import Fluids: 拆单容器处理，避免堆叠流体容器被直接覆写。
-                    if (hasFluidFilter) {
+                    // Import Fluids: 先探测流体能力再拆单容器，避免对普通堆叠物品无条件 copyWithCount(1)。
+                    if (card.hasFluidFilter
+                            && itemInInventory.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).isPresent()) {
                         ItemStack singleContainer = itemInInventory.getCount() == 1 ? itemInInventory
                                 : itemInInventory.copyWithCount(1);
                         var fluidCap = singleContainer.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
@@ -248,7 +290,7 @@ public final class InsertExportCardTicker {
                             player.containerMenu.broadcastChanges();
                         }
                     }
-                } else if (playerInventory != null) {
+                } else {
                     int filterIndex = selected - 1;
                     if (filterIndex >= filterConfig.size()) {
                         continue;
@@ -259,7 +301,8 @@ public final class InsertExportCardTicker {
                     }
 
                     if (filter.what() instanceof AEFluidKey filterFluid) {
-                        if (itemInInventory.isEmpty()) {
+                        if (itemInInventory.isEmpty()
+                                || !itemInInventory.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).isPresent()) {
                             continue;
                         }
                         ItemStack singleContainer = itemInInventory.getCount() == 1 ? itemInInventory
@@ -359,7 +402,7 @@ public final class InsertExportCardTicker {
                                 source, Actionable.MODULATE);
                         if (extracted <= 0) {
                             if (craftingInstalled) {
-                                tryRequestCraft(stack, grid, level, filterItem, canInsert);
+                                tryRequestCraft(state, grid, level, filterItem, canInsert);
                             }
                             continue;
                         }
@@ -376,6 +419,55 @@ public final class InsertExportCardTicker {
                 }
             }
         }
+    }
+
+    private static CardConfig[] parseCards(ListTag tagList) {
+        ObjectArrayList<CardConfig> result = null;
+        for (int i = 0; i < tagList.size(); i++) {
+            CompoundTag entry = tagList.getCompound(i);
+            String id = entry.getString("id");
+            boolean isInsertUpgrade = AE2InsertExportCard.INSERT_CARD_ID.equals(id);
+            boolean isExportUpgrade = !isInsertUpgrade && AE2InsertExportCard.EXPORT_CARD_ID.equals(id);
+            if (!isInsertUpgrade && !isExportUpgrade) {
+                continue;
+            }
+            if (!(entry.get("tag") instanceof CompoundTag cardTag)) {
+                continue;
+            }
+            int[] selectedInventorySlots = cardTag.getIntArray(UpgradeHost.NBT_SELECTED_INVENTORY_SLOTS);
+            if (!hasSelectedSlot(selectedInventorySlots)) {
+                continue;
+            }
+
+            ItemStack upgrade = ItemStack.of(entry);
+            IUpgradeInventory upgrades = UpgradeInventories.forItem(upgrade, 3, null);
+            boolean invertFilter = upgrades.isInstalled(AEItems.INVERTER_CARD);
+            boolean fuzzyInstalled = upgrades.isInstalled(AEItems.FUZZY_CARD);
+            boolean speedInstalled = upgrades.isInstalled(AEItems.SPEED_CARD);
+            boolean craftingInstalled = upgrades.isInstalled(AEItems.CRAFTING_CARD);
+            FuzzyMode fuzzyMode = parseFuzzyMode(cardTag.getString("fuzzy_mode"));
+
+            ConfigInventory filterConfig = ConfigInventory.configTypes(18, null);
+            filterConfig.readFromChildTag(cardTag, "filterConfig");
+
+            boolean hasFluidFilter = false;
+            if (isInsertUpgrade) {
+                for (int index = 0; index < filterConfig.size(); index++) {
+                    GenericStack filter = filterConfig.getStack(index);
+                    if (filter != null && filter.what() instanceof AEFluidKey) {
+                        hasFluidFilter = true;
+                        break;
+                    }
+                }
+            }
+
+            if (result == null) {
+                result = new ObjectArrayList<>(2);
+            }
+            result.add(new CardConfig(isInsertUpgrade, selectedInventorySlots, invertFilter,
+                    fuzzyInstalled, speedInstalled, craftingInstalled, fuzzyMode, filterConfig, hasFluidFilter));
+        }
+        return result == null ? EMPTY_CARDS : result.toArray(new CardConfig[0]);
     }
 
     private static boolean hasSelectedSlot(int[] selectedInventorySlots) {
@@ -461,70 +553,74 @@ public final class InsertExportCardTicker {
         return false;
     }
 
-    private static void pollPendingCraft(ItemStack terminalStack, IGrid grid, Level level) {
-        CraftState state = CRAFT_STATES.get(terminalStack);
-        if (state == null || state.future == null) {
-            return;
-        }
-        if (state.grid != grid) {
-            state.future.cancel(false);
-            state.future = null;
-            state.grid = null;
-            state.what = null;
-            state.activeLink = null;
-            return;
-        }
-        if (!state.future.isDone()) {
-            return;
-        }
-        Future<ICraftingPlan> doneFuture = state.future;
-        AEKey what = state.what;
-        state.future = null;
-        if (doneFuture.isCancelled() || what == null) {
+    private static void pollPendingCrafts(TerminalState terminalState, IGrid grid, Level level) {
+        AEKeyObjectMap<AEKey, CraftState> craftStates = terminalState.craftStates;
+        if (craftStates == null || craftStates.isEmpty()) {
             return;
         }
         var craftingService = grid.getCraftingService();
-        if (isAlreadyCrafting(craftingService, state, what)) {
-            return;
-        }
         long now = level.getGameTime();
-        try {
-            ICraftingPlan plan = doneFuture.get();
-            if (plan == null || plan.simulation()) {
-                state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
-                return;
+        for (var entry : craftStates) {
+            AEKey what = entry.getKey();
+            CraftState state = entry.getValue();
+            if (state.future == null) {
+                continue;
             }
-            var result = craftingService.submitJob(plan, null, null, false, new MachineSource(grid::getPivot));
-            if (result.successful()) {
-                state.activeLink = result.link();
-                state.cooldownUntilTick = now + CRAFT_SUBMIT_COOLDOWN_TICKS;
-            } else {
+            if (state.grid != grid) {
+                state.future.cancel(false);
+                state.future = null;
+                state.grid = null;
+                state.activeLink = null;
+                continue;
+            }
+            if (!state.future.isDone()) {
+                continue;
+            }
+            Future<ICraftingPlan> doneFuture = state.future;
+            state.future = null;
+            if (doneFuture.isCancelled() || isAlreadyCrafting(craftingService, state, what)) {
+                continue;
+            }
+            try {
+                ICraftingPlan plan = doneFuture.get();
+                if (plan == null || plan.simulation()) {
+                    state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
+                    continue;
+                }
+                var result = craftingService.submitJob(plan, null, null, false, new MachineSource(grid::getPivot));
+                if (result.successful()) {
+                    state.activeLink = result.link();
+                    state.cooldownUntilTick = now + CRAFT_SUBMIT_COOLDOWN_TICKS;
+                } else {
+                    state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
+                }
+            } catch (InterruptedException | ExecutionException ignored) {
                 state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
             }
-        } catch (InterruptedException | ExecutionException ignored) {
-            state.cooldownUntilTick = now + CRAFT_FAILURE_COOLDOWN_TICKS;
         }
     }
 
-    private static void tryRequestCraft(ItemStack terminalStack, IGrid grid, Level level, AEKey what, int size) {
+    private static void tryRequestCraft(TerminalState terminalState, IGrid grid, Level level, AEKey what, int size) {
         long now = level.getGameTime();
-        CraftState state = CRAFT_STATES.get(terminalStack);
-        if (state != null) {
-            if (state.future != null || now < state.cooldownUntilTick) {
-                return;
-            }
+        AEKeyObjectMap<AEKey, CraftState> craftStates = terminalState.craftStates;
+        CraftState state = craftStates != null ? craftStates.get(what) : null;
+        if (state != null && (state.future != null || now < state.cooldownUntilTick)) {
+            return;
         }
         var craftingService = grid.getCraftingService();
         if (!craftingService.isCraftable(what) || isAlreadyCrafting(craftingService, state, what)) {
             return;
         }
+        if (craftStates == null) {
+            craftStates = new AEKeyObjectMap<>(4);
+            terminalState.craftStates = craftStates;
+        }
         if (state == null) {
             state = new CraftState();
-            CRAFT_STATES.put(terminalStack, state);
+            craftStates.put(what, state);
         }
         var src = new MachineSource(grid::getPivot);
         state.grid = grid;
-        state.what = what;
         state.future = craftingService.beginCraftingCalculation(level, () -> src, what, size,
                 CalculationStrategy.CRAFT_LESS);
     }
