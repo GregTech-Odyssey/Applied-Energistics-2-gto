@@ -2,6 +2,8 @@ package de.mari_023.ae2wtlib.wut;
 
 import java.util.List;
 
+import com.ultramega.ae2insertexportcard.item.InsertExportCardTicker;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -96,6 +98,7 @@ public class ItemWUT extends ItemWT implements ICurioItem {
     }
 
     public void inventoryTick(ItemStack itemStack, Level level, Entity entity, int i, boolean bl) {
+        InsertExportCardTicker.tick(this, itemStack, level, entity, i);
         for (var terminal : WUTHandler.wirelessTerminals.entrySet()) {
             if (!WUTHandler.hasTerminal(itemStack, terminal.getKey()))
                 continue;

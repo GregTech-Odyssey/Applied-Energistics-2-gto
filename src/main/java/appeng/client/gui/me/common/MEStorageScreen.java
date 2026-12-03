@@ -22,6 +22,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import com.ultramega.ae2insertexportcard.AE2InsertExportCard;
+import com.ultramega.ae2insertexportcard.registry.ModItems;
+import com.ultramega.ae2insertexportcard.screen.UpgradeItemButton;
+import com.ultramega.ae2insertexportcard.util.UpgradeType;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -29,6 +34,7 @@ import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
@@ -68,6 +74,7 @@ import appeng.core.localization.GuiText;
 import appeng.core.sync.network.NetworkHandler;
 import appeng.core.sync.packets.ConfigValuePacket;
 import appeng.core.sync.packets.SwitchGuisPacket;
+import appeng.helpers.WirelessTerminalMenuHost;
 import appeng.integration.abstraction.ItemListMod;
 import appeng.items.storage.ViewCellItem;
 import appeng.menu.SlotSemantics;
@@ -104,6 +111,15 @@ public class MEStorageScreen<C extends MEStorageMenu>
     private final SettingToggleButton<SortDir> sortDirToggle;
     private final ToggleButton manualPinnedRowToggle;
     private final ToggleButton freezeUpdatesToggle;
+    private static final ResourceLocation INSERT_CARD_TEXTURE = new ResourceLocation(AE2InsertExportCard.MOD_ID,
+            "textures/item/insert_card.png");
+    private static final ResourceLocation EXPORT_CARD_TEXTURE = new ResourceLocation(AE2InsertExportCard.MOD_ID,
+            "textures/item/export_card.png");
+
+    @Nullable
+    private UpgradeItemButton insertCardButton;
+    @Nullable
+    private UpgradeItemButton exportCardButton;
     private int currentMouseX = 0;
     private int currentMouseY = 0;
     private final Scrollbar scrollbar;
@@ -233,6 +249,20 @@ public class MEStorageScreen<C extends MEStorageMenu>
         if (!menu.isReturnedFromSubScreen() && config.isUseExternalSearch() && config.isClearExternalSearchOnOpen()) {
             ItemListMod.setSearchText("");
         }
+
+        if (menu.getHost() instanceof WirelessTerminalMenuHost) {
+            this.insertCardButton = new UpgradeItemButton(
+                    btn -> menu.ae2InsertExportCard$openMenu(UpgradeType.INSERT),
+                    INSERT_CARD_TEXTURE);
+            this.insertCardButton.setMessage(Component.translatable(ModItems.INSERT_CARD.get().getDescriptionId()));
+            this.addToLeftToolbar(this.insertCardButton);
+
+            this.exportCardButton = new UpgradeItemButton(
+                    btn -> menu.ae2InsertExportCard$openMenu(UpgradeType.EXPORT),
+                    EXPORT_CARD_TEXTURE);
+            this.exportCardButton.setMessage(Component.translatable(ModItems.EXPORT_CARD.get().getDescriptionId()));
+            this.addToLeftToolbar(this.exportCardButton);
+        }
     }
 
     private void showSettings() {
@@ -312,6 +342,11 @@ public class MEStorageScreen<C extends MEStorageMenu>
         } else if (this.menu.getTarget() instanceof IMEChest) {
             // ME Chest uses Item Terminals, but overrides the title
             setTextContent(TEXT_ID_DIALOG_TITLE, GuiText.Chest.text());
+        }
+
+        if (this.insertCardButton != null) {
+            this.insertCardButton.setVisibility(menu.getHost().getInstalledUpgrades(ModItems.INSERT_CARD.get()) > 0);
+            this.exportCardButton.setVisibility(menu.getHost().getInstalledUpgrades(ModItems.EXPORT_CARD.get()) > 0);
         }
     }
 
