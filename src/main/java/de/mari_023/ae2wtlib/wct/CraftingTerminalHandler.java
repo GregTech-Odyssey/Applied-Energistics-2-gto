@@ -32,6 +32,8 @@ public class CraftingTerminalHandler {
     private WTMenuHost menuHost;
     private MenuLocator locator;
     private Reference2LongOpenHashMap<Item> restockAbleItems = new Reference2LongOpenHashMap<>();
+    private Reference2LongOpenHashMap<Item> restockScratch = new Reference2LongOpenHashMap<>();
+    private int lastMagnetTick = Integer.MIN_VALUE;
     private MagnetHost magnetHost;
 
     private CraftingTerminalHandler(Player player) {
@@ -157,6 +159,24 @@ public class CraftingTerminalHandler {
 
     public Reference2LongOpenHashMap<Item> getRestockAbleItems() {
         return restockAbleItems;
+    }
+
+    public Reference2LongOpenHashMap<Item> getRestockScratch() {
+        return restockScratch;
+    }
+
+    public void swapRestockBuffers() {
+        Reference2LongOpenHashMap<Item> prev = restockAbleItems;
+        restockAbleItems = restockScratch;
+        restockScratch = prev;
+    }
+
+    public boolean tryMarkMagnetTick(int tick) {
+        if (lastMagnetTick == tick) {
+            return false;
+        }
+        lastMagnetTick = tick;
+        return true;
     }
 
     public void setRestockAbleItems(Reference2LongOpenHashMap<Item> items) {

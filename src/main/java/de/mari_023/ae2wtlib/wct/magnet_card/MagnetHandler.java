@@ -1,7 +1,6 @@
 package de.mari_023.ae2wtlib.wct.magnet_card;
 
 import java.util.List;
-import java.util.WeakHashMap;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,14 +26,12 @@ import appeng.api.upgrades.IUpgradeableItem;
 import appeng.api.upgrades.Upgrades;
 
 public class MagnetHandler {
-    private static final WeakHashMap<ServerPlayer, Integer> players = new WeakHashMap<>();
-
     public static void handle(ServerPlayer player, ItemStack terminal) {
-        if (players.containsKey(player) && players.get(player) == getTick(player))
+        CraftingTerminalHandler handler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
+        if (!handler.tryMarkMagnetTick(getTick(player)))
             return;
-        sendRestockAble(player, terminal);
-        handleMagnet(player, terminal);
-        players.put(player, getTick(player));
+        sendRestockAble(player, terminal, handler);
+        handleMagnet(player, terminal, handler);
     }
 
     private static int getTick(ServerPlayer player) {
@@ -43,8 +40,7 @@ public class MagnetHandler {
         return player.getServer().getTickCount();
     }
 
-    private static void sendRestockAble(ServerPlayer player, ItemStack terminal) {
-        CraftingTerminalHandler handler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
+    private static void sendRestockAble(ServerPlayer player, ItemStack terminal, CraftingTerminalHandler handler) {
         if (player.isCreative() || !ItemWT.getBoolean(terminal, AE2wtlibTags.RESTOCK) || !handler.inRange()
                 || handler.getTargetGrid() == null) {
             clearClientRestock(player, handler);
@@ -70,7 +66,8 @@ public class MagnetHandler {
         KeyCounter storageList = grid.getStorageService().getCachedInventory();
         var inv = player.getInventory();
         int containerSize = inv.getContainerSize();
-        Reference2LongOpenHashMap<Item> items = new Reference2LongOpenHashMap<>(containerSize);
+        Reference2LongOpenHashMap<Item> items = handler.getRestockScratch();
+        items.clear();
 
         for (int i = 0; i < containerSize; i++) {
             ItemStack stack = inv.getItem(i);
@@ -84,21 +81,16 @@ public class MagnetHandler {
         }
 
         if (!items.equals(handler.getRestockAbleItems())) {
-            handler.setRestockAbleItems(items);
-            ServerNetworkManager.sendToClient(player, new RestockAmountPacket(items));
+            handler.swapRestockBuffers();
+            ServerNetworkManager.sendToClient(player, new RestockAmountPacket(handler.getRestockAbleItems()));
         }
     }
 
-    private static void handleMagnet(Player player, ItemStack terminal) {
+    private static void handleMagnet(Player player, ItemStack terminal, CraftingTerminalHandler ctHandler) {
         if (player.isShiftKeyDown())
             return;
         if (!getMagnetMode(terminal).magnet())
             return;
-        handleMagnet(player);
-    }
-
-    private static void handleMagnet(Player player) {
-        CraftingTerminalHandler ctHandler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
         if (!getMagnetMode(ctHandler.getCraftingTerminal()).magnet())
             return;
         MagnetHost magnetHost = ctHandler.getMagnetHost();

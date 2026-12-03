@@ -34,6 +34,8 @@ public class CycleTerminalPacket extends AE2wtlibPacket {
             return;
 
         final MenuLocator locator = aeMenu.getLocator();
+        if (locator == null)
+            return;
         WTMenuHost host = locator.locate(player, WTMenuHost.class);
         if (host == null)
             return;
