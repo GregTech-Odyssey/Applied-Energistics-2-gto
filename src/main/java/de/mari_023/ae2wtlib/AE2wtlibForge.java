@@ -7,8 +7,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeSerializer;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -55,11 +55,6 @@ public class AE2wtlibForge {
                 AE2WTLibCreativeTab.init(Objects.requireNonNull(event.getVanillaRegistry()));
             }
         });
-        modEventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
-            if (event.getTabKey().equals(AE2WTLibCreativeTab.KEY)) {
-                AE2wtlib.addToCreativeTab();
-            }
-        });
     }
 
     @SubscribeEvent
@@ -67,8 +62,12 @@ public class AE2wtlibForge {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        AE2wtlibEvents.restock(player, event.getItem(), event.getResultStack().getCount(), event::setResultStack,
-                player.getUsedItemHand());
+        var item = event.getItem();
+        var result = event.getResultStack();
+        if (!result.isEmpty() && !ItemStack.isSameItemSameTags(item, result)) {
+            return;
+        }
+        AE2wtlibEvents.restock(player, item, result.getCount(), event::setResultStack, player.getUsedItemHand());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

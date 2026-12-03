@@ -60,6 +60,9 @@ public class AE2wtlibEvents {
                     AEItemKey.of(item), -toAdd, Actionable.MODULATE,
                     new PlayerSource(player, null));
 
+        if (changed == 0)
+            return;
+
         item.setCount(count + (int) changed);
         setStack.accept(item);
         int slot;

@@ -73,6 +73,7 @@ public class AE2wtlib {
         // we need something to call addon terminals here
 
         UpgradeHelper.addUpgrades();
+        addToCreativeTab();
         TestPlots.addPlotClass(AE2WTLibTestPlots.class);
     }
 

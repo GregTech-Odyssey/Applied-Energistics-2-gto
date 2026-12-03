@@ -163,6 +163,10 @@ public class CraftingTerminalHandler {
         restockAbleItems = items;
     }
 
+    public void invalidateMagnetHost() {
+        magnetHost = null;
+    }
+
     @Nullable
     public MagnetHost getMagnetHost() {
         if (magnetHost == null) {

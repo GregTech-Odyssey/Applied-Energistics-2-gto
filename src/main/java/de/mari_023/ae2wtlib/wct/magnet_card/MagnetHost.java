@@ -25,22 +25,34 @@ public class MagnetHost {
     private IncludeExclude insertMode;
 
     private final Supplier<ItemStack> terminalSupplier;
+    private Runnable onChanged;
 
     public MagnetHost(CraftingTerminalHandler ctHandler) {
-        this(ctHandler::getCraftingTerminal);
+        this(ctHandler::getCraftingTerminal, null);
     }
 
     public MagnetHost(WTMenuHost host) {
-        this(host::getItemStack);
+        this(host::getItemStack, null);
     }
 
-    private MagnetHost(Supplier<ItemStack> terminalSupplier) {
+    public MagnetHost(WTMenuHost host, Runnable onChanged) {
+        this(host::getItemStack, onChanged);
+    }
+
+    private MagnetHost(Supplier<ItemStack> terminalSupplier, Runnable onChanged) {
         this.terminalSupplier = terminalSupplier;
         CompoundTag tag = getTag();
         pickupConfig.readFromChildTag(tag, "pickupConfig");
         insertConfig.readFromChildTag(tag, "insertConfig");
         pickupMode = booleanToIncludeExclude(tag.getBoolean("pickupMode"));
         insertMode = booleanToIncludeExclude(tag.getBoolean("insertMode"));
+        this.onChanged = onChanged;
+    }
+
+    private void notifyChanged() {
+        if (onChanged != null) {
+            onChanged.run();
+        }
     }
 
     private IPartitionList createFilter(ConfigInventory config) {
@@ -55,11 +67,13 @@ public class MagnetHost {
     private void updatePickupFilter() {
         pickupFilter = createFilter(pickupConfig);
         pickupConfig.writeToChildTag(getTag(), "pickupConfig");
+        notifyChanged();
     }
 
     private void updateInsertFilter() {
         insertFilter = createFilter(insertConfig);
         insertConfig.writeToChildTag(getTag(), "insertConfig");
+        notifyChanged();
     }
 
     public IPartitionList getPickupFilter() {
@@ -73,6 +87,7 @@ public class MagnetHost {
     public void togglePickupMode() {
         pickupMode = toggle(pickupMode);
         getTag().putBoolean("pickupMode", includeExcludeToBoolean(pickupMode));
+        notifyChanged();
     }
 
     public IPartitionList getInsertFilter() {
@@ -86,6 +101,7 @@ public class MagnetHost {
     public void toggleInsertMode() {
         insertMode = toggle(insertMode);
         getTag().putBoolean("insertMode", includeExcludeToBoolean(insertMode));
+        notifyChanged();
     }
 
     public CompoundTag getTag() {

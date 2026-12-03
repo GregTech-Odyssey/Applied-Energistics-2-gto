@@ -6,6 +6,7 @@ import net.minecraft.world.inventory.MenuType;
 
 import de.mari_023.ae2wtlib.AE2wtlib;
 import de.mari_023.ae2wtlib.AE2wtlibSlotSemantics;
+import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 import de.mari_023.ae2wtlib.wct.WCTMenuHost;
 import de.mari_023.ae2wtlib.wct.magnet_card.MagnetHost;
 
@@ -42,7 +43,10 @@ public class MagnetMenu extends AEBaseMenu implements ISubMenu {
     public MagnetMenu(int id, Inventory playerInventory, WCTMenuHost host) {
         super(TYPE, id, playerInventory, host);
         this.host = host;
-        this.magnetHost = new MagnetHost(host);
+        this.magnetHost = new MagnetHost(host, isServerSide()
+                ? () -> CraftingTerminalHandler.getCraftingTerminalHandler(playerInventory.player)
+                        .invalidateMagnetHost()
+                : null);
         this.pickupMode = magnetHost.getPickupMode();
         this.insertMode = magnetHost.getInsertMode();
 
