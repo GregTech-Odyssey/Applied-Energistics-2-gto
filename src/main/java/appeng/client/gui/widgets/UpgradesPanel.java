@@ -39,6 +39,7 @@ import appeng.client.gui.ICompositeWidget;
 import appeng.client.gui.Rects;
 import appeng.client.gui.Tooltip;
 import appeng.client.gui.style.Blitter;
+import appeng.client.gui.style.PaletteColor;
 import appeng.menu.slot.AppEngSlot;
 
 /**
@@ -47,8 +48,9 @@ import appeng.menu.slot.AppEngSlot;
 public final class UpgradesPanel implements ICompositeWidget {
 
     private static final int SLOT_SIZE = 18;
-    private static final int PADDING = 7;
+    private static final int PADDING = 5;
     private static final int MAX_ROWS = 8;
+    private static final int DEFAULT_BORDER_COLOR = 0xFFf2f2f2;
 
     private static final Blitter BACKGROUND = Blitter.texture("guis/extra_panels.png", 128, 128);
     private static final Blitter INNER_CORNER = BACKGROUND.copy().src(12, 33, SLOT_SIZE, SLOT_SIZE);
@@ -61,6 +63,7 @@ public final class UpgradesPanel implements ICompositeWidget {
     // Relative to current screen origin (not window)
     private int x;
     private int y;
+    private int borderColor = DEFAULT_BORDER_COLOR;
 
     private final Supplier<List<Component>> tooltipSupplier;
 
@@ -99,18 +102,19 @@ public final class UpgradesPanel implements ICompositeWidget {
         int slotCount = getUpgradeSlotCount();
 
         int height = 2 * PADDING + Math.min(MAX_ROWS, slotCount) * SLOT_SIZE;
-        int width = 2 * PADDING + (slotCount + MAX_ROWS - 1) / MAX_ROWS * SLOT_SIZE;
+        int width = PADDING + (slotCount + MAX_ROWS - 1) / MAX_ROWS * SLOT_SIZE;
         return new Rect2i(x, y, width, height);
     }
 
     @Override
     public void populateScreen(Consumer<AbstractWidget> addWidget, Rect2i bounds, AEBaseScreen<?> screen) {
         this.screenOrigin = Point.fromTopLeft(bounds);
+        this.borderColor = screen.getStyle().getColorOrDefault(PaletteColor.UPGRADES_BORDER, DEFAULT_BORDER_COLOR);
     }
 
     @Override
     public void updateBeforeRender() {
-        int slotOriginX = this.x + PADDING;
+        int slotOriginX = this.x;
         int slotOriginY = this.y + PADDING;
         int visibleIndex = 0;
 
@@ -136,7 +140,7 @@ public final class UpgradesPanel implements ICompositeWidget {
         }
 
         // This is the absolute x,y coord of the first slot within the panel
-        int slotOriginX = screenOrigin.getX() + this.x + PADDING;
+        int slotOriginX = screenOrigin.getX() + this.x;
         int slotOriginY = screenOrigin.getY() + this.y + PADDING;
 
         for (int i = 0; i < slotCount; i++) {
@@ -147,7 +151,6 @@ public final class UpgradesPanel implements ICompositeWidget {
             int x = slotOriginX + col * SLOT_SIZE;
             int y = slotOriginY + row * SLOT_SIZE;
 
-            boolean borderLeft = col == 0;
             boolean borderTop = row == 0;
             // The panel can have a "jagged" edge if the number of slots is not divisible by MAX_ROWS
             boolean lastSlot = i + 1 >= slotCount;
@@ -155,12 +158,31 @@ public final class UpgradesPanel implements ICompositeWidget {
             boolean borderBottom = lastRow || lastSlot;
             boolean borderRight = i >= slotCount - MAX_ROWS;
 
-            drawSlot(guiGraphics, x, y, borderLeft, borderTop, borderRight, borderBottom);
+            drawSlot(guiGraphics, x, y, borderTop, borderRight, borderBottom);
 
             // Cover up the inner corner when we just drew a rather ugly "inner corner"
             if (col > 0 && lastSlot && !lastRow) {
                 INNER_CORNER.dest(x, y + SLOT_SIZE).blit(guiGraphics);
             }
+        }
+        int borderRows = Math.min(MAX_ROWS, slotCount);
+        int borderCols = (slotCount + MAX_ROWS - 1) / MAX_ROWS;
+        int borderRightX = slotOriginX + borderCols * SLOT_SIZE - 1;
+        int fullBottomY = slotOriginY + SLOT_SIZE * borderRows;
+        int lastColRows = slotCount % MAX_ROWS;
+
+        guiGraphics.hLine(slotOriginX + 1, borderRightX - 1, slotOriginY, borderColor);
+        guiGraphics.vLine(slotOriginX, slotOriginY - 1, fullBottomY, borderColor);
+        if (borderCols > 1 && lastColRows != 0) {
+            int innerRightX = slotOriginX + (borderCols - 1) * SLOT_SIZE - 1;
+            int lastColBottomY = slotOriginY + SLOT_SIZE * lastColRows;
+            guiGraphics.vLine(borderRightX, slotOriginY - 1, lastColBottomY, borderColor);
+            guiGraphics.hLine(innerRightX + 1, borderRightX - 1, lastColBottomY - 1, borderColor);
+            guiGraphics.vLine(innerRightX, lastColBottomY - 1, fullBottomY, borderColor);
+            guiGraphics.hLine(slotOriginX + 1, innerRightX - 1, fullBottomY - 1, borderColor);
+        } else {
+            guiGraphics.hLine(slotOriginX + 1, borderRightX - 1, fullBottomY - 1, borderColor);
+            guiGraphics.vLine(borderRightX, slotOriginY - 1, fullBottomY, borderColor);
         }
     }
 
@@ -178,7 +200,7 @@ public final class UpgradesPanel implements ICompositeWidget {
         int fullCols = slotCount / MAX_ROWS;
         int rightEdge = offsetX + x;
         if (fullCols > 0) {
-            int fullColWidth = PADDING * 2 + fullCols * SLOT_SIZE;
+            int fullColWidth = PADDING + fullCols * SLOT_SIZE;
             exclusionZones.add(Rects.expand(new Rect2i(
                     rightEdge,
                     offsetY + y,
@@ -194,7 +216,7 @@ public final class UpgradesPanel implements ICompositeWidget {
                     rightEdge,
                     offsetY + y,
                     // We need to add padding in case there's no full column that already includes it
-                    SLOT_SIZE + (fullCols > 0 ? 0 : PADDING * 2),
+                    SLOT_SIZE + (fullCols > 0 ? 0 : PADDING),
                     PADDING * 2 + remaining * SLOT_SIZE), margin));
         }
 
@@ -216,17 +238,12 @@ public final class UpgradesPanel implements ICompositeWidget {
     }
 
     private static void drawSlot(GuiGraphics guiGraphics, int x, int y,
-            boolean borderLeft, boolean borderTop, boolean borderRight, boolean borderBottom) {
-        int srcX = PADDING;
+            boolean borderTop, boolean borderRight, boolean borderBottom) {
+        int srcX = 0;
         int srcY = PADDING;
         int srcWidth = SLOT_SIZE;
         int srcHeight = SLOT_SIZE;
 
-        if (borderLeft) {
-            x -= PADDING;
-            srcX = 0;
-            srcWidth += PADDING;
-        }
         if (borderRight) {
             srcWidth += PADDING;
         }
@@ -236,7 +253,7 @@ public final class UpgradesPanel implements ICompositeWidget {
             srcHeight += PADDING;
         }
         if (borderBottom) {
-            srcHeight += PADDING;
+            srcHeight += PADDING + 2;
         }
 
         BACKGROUND.src(srcX, srcY, srcWidth, srcHeight)

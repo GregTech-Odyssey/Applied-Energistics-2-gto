@@ -130,7 +130,7 @@ public class MEStorageMenu extends AEBaseMenu
      * @see #setViewFrozen(boolean)
      */
     @GuiSync(101)
-    public boolean viewFrozen = true;
+    public boolean viewFrozen = false;
 
     private IConfigManagerListener gui;
     private IConfigManager serverCM;
