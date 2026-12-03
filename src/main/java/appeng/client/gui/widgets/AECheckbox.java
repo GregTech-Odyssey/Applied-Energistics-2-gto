@@ -103,11 +103,12 @@ public class AECheckbox extends AbstractButton {
         var opacity = isActive() ? 1 : 0.5f;
 
         icon.dest(getX(), getY()).opacity(opacity).blit(guiGraphics);
-        var lines = font.split(getMessage(), width - 22);
+        int textOffset = isRadio() ? 16 : 26;
+        var lines = font.split(getMessage(), Math.max(1, width - textOffset));
         // try to vertically center if it's just one line
         var lineY = getY() + (lines.size() <= 1 ? 4 : 1);
         for (var line : lines) {
-            guiGraphics.drawString(font, line, getX() + (isRadio() ? 16 : 26), lineY,
+            guiGraphics.drawString(font, line, getX() + textOffset, lineY,
                     style.getColor(textColor).toARGB(), false);
             lineY += font.lineHeight;
         }

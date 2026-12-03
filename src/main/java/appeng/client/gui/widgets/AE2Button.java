@@ -52,7 +52,7 @@ public class AE2Button extends Button {
         if (!this.active) {
             int rgb = resolveColor(minecraft, PaletteColor.BUTTON_TEXT_DISABLED, DEFAULT_DISABLED_COLOR) & 0x00FFFFFF;
             this.renderButtonText(pGuiGraphics, minecraft.font, 2, rgb | alphaMask, -1);
-        } else if (this.isHovered()) {
+        } else if (this.isHoveredOrFocused()) {
             int rgb = resolveColor(minecraft, PaletteColor.BUTTON_TEXT_HOVER, DEFAULT_HOVER_COLOR) & 0x00FFFFFF;
             this.renderButtonText(pGuiGraphics, minecraft.font, 2, rgb | alphaMask, 0);
         } else {
@@ -85,7 +85,7 @@ public class AE2Button extends Button {
             double d2 = Math.sin((Math.PI / 2) * Math.cos((Math.PI * 2) * d0 / d1)) / 2.0 + 0.5;
             double d3 = Mth.lerp(d2, 0.0, (double) l);
             pGuiGraphics.enableScissor(pMinX, pMinY, pMaxX, pMaxY);
-            pGuiGraphics.drawString(pFont, pText, pMinX - (int) d3, j, pColor, false);
+            pGuiGraphics.drawString(pFont, pText, pMinX - (int) d3, j - yOffset, pColor, false);
             pGuiGraphics.disableScissor();
         } else {
             int i1 = Mth.clamp(pCenterX, pMinX + i / 2, pMaxX - i / 2);

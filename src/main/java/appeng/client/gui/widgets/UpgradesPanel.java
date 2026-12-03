@@ -168,10 +168,22 @@ public final class UpgradesPanel implements ICompositeWidget {
         int borderRows = Math.min(MAX_ROWS, slotCount);
         int borderCols = (slotCount + MAX_ROWS - 1) / MAX_ROWS;
         int borderRightX = slotOriginX + borderCols * SLOT_SIZE - 1;
+        int fullBottomY = slotOriginY + SLOT_SIZE * borderRows;
+        int lastColRows = slotCount % MAX_ROWS;
+
         guiGraphics.hLine(slotOriginX + 1, borderRightX - 1, slotOriginY, borderColor);
-        guiGraphics.hLine(slotOriginX + 1, borderRightX - 1, slotOriginY + (SLOT_SIZE * borderRows) - 1, borderColor);
-        guiGraphics.vLine(slotOriginX, slotOriginY - 1, slotOriginY + (SLOT_SIZE * borderRows), borderColor);
-        guiGraphics.vLine(borderRightX, slotOriginY - 1, slotOriginY + (SLOT_SIZE * borderRows), borderColor);
+        guiGraphics.vLine(slotOriginX, slotOriginY - 1, fullBottomY, borderColor);
+        if (borderCols > 1 && lastColRows != 0) {
+            int innerRightX = slotOriginX + (borderCols - 1) * SLOT_SIZE - 1;
+            int lastColBottomY = slotOriginY + SLOT_SIZE * lastColRows;
+            guiGraphics.vLine(borderRightX, slotOriginY - 1, lastColBottomY, borderColor);
+            guiGraphics.hLine(innerRightX + 1, borderRightX - 1, lastColBottomY - 1, borderColor);
+            guiGraphics.vLine(innerRightX, lastColBottomY - 1, fullBottomY, borderColor);
+            guiGraphics.hLine(slotOriginX + 1, innerRightX - 1, fullBottomY - 1, borderColor);
+        } else {
+            guiGraphics.hLine(slotOriginX + 1, borderRightX - 1, fullBottomY - 1, borderColor);
+            guiGraphics.vLine(borderRightX, slotOriginY - 1, fullBottomY, borderColor);
+        }
     }
 
     @Override
