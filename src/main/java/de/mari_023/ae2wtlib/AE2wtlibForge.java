@@ -11,7 +11,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -22,6 +24,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegisterEvent;
 
 import de.mari_023.ae2wtlib.curio.CurioLocator;
+import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 
 import appeng.menu.locator.MenuLocators;
 
@@ -86,5 +89,20 @@ public class AE2wtlibForge {
             return;
         }
         event.setCanceled(AE2wtlibEvents.insertStackInME(event.getItem().getItem(), event.getEntity()));
+    }
+
+    @SubscribeEvent
+    public static void handle(PlayerEvent.PlayerLoggedOutEvent event) {
+        CraftingTerminalHandler.removePlayer(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void handle(PlayerEvent.Clone event) {
+        CraftingTerminalHandler.removePlayer(event.getOriginal());
+    }
+
+    @SubscribeEvent
+    public static void handle(ServerStoppedEvent event) {
+        CraftingTerminalHandler.clearServerPlayers();
     }
 }

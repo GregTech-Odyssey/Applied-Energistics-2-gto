@@ -1,11 +1,15 @@
 package de.mari_023.ae2wtlib.client;
 
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.common.MinecraftForge;
+
 import de.mari_023.ae2wtlib.networking.ClientNetworkManager;
 import de.mari_023.ae2wtlib.networking.s2c.RestockAmountPacket;
 import de.mari_023.ae2wtlib.networking.s2c.UpdateRestockPacket;
 import de.mari_023.ae2wtlib.networking.s2c.UpdateWUTPackage;
 import de.mari_023.ae2wtlib.wat.WATMenu;
 import de.mari_023.ae2wtlib.wat.WATScreen;
+import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 import de.mari_023.ae2wtlib.wct.TrashMenu;
 import de.mari_023.ae2wtlib.wct.TrashScreen;
 import de.mari_023.ae2wtlib.wct.WCTMenu;
@@ -28,5 +32,10 @@ public class AE2wtlibClient {
         ClientNetworkManager.registerClientBoundPacket(UpdateWUTPackage.NAME, UpdateWUTPackage::new);
         ClientNetworkManager.registerClientBoundPacket(UpdateRestockPacket.NAME, UpdateRestockPacket::new);
         ClientNetworkManager.registerClientBoundPacket(RestockAmountPacket.NAME, RestockAmountPacket::new);
+
+        MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> CraftingTerminalHandler
+                .clearClientPlayers());
+        MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.Clone event) -> CraftingTerminalHandler
+                .removePlayer(event.getOldPlayer()));
     }
 }

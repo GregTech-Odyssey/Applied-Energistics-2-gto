@@ -1,7 +1,5 @@
 package de.mari_023.ae2wtlib.wct;
 
-import java.util.WeakHashMap;
-
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.server.level.ServerPlayer;
@@ -15,6 +13,7 @@ import de.mari_023.ae2wtlib.terminal.WTMenuHost;
 import de.mari_023.ae2wtlib.wct.magnet_card.MagnetHost;
 import de.mari_023.ae2wtlib.wut.WUTHandler;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
@@ -24,9 +23,9 @@ import com.gto.ae.hooks.WirelessSignalHooks;
 
 public class CraftingTerminalHandler {
 
-    // 双端彻底隔离，避免单人模式下客户端渲染线程与服务端线程共享同一实例。
-    private static final WeakHashMap<ServerPlayer, CraftingTerminalHandler> serverPlayers = new WeakHashMap<>();
-    private static final WeakHashMap<Player, CraftingTerminalHandler> clientPlayers = new WeakHashMap<>();
+    // 双端彻底隔离，避免单人模式下客户端渲染线程与服务端线程共享同一实例；生命周期由玩家登出/替换/停服事件显式清理。
+    private static final Reference2ObjectOpenHashMap<ServerPlayer, CraftingTerminalHandler> serverPlayers = new Reference2ObjectOpenHashMap<>();
+    private static final Reference2ObjectOpenHashMap<Player, CraftingTerminalHandler> clientPlayers = new Reference2ObjectOpenHashMap<>();
     private final Player player;
     private ItemStack craftingTerminal = ItemStack.EMPTY;
     private WTMenuHost menuHost;
@@ -65,6 +64,14 @@ public class CraftingTerminalHandler {
         } else {
             clientPlayers.remove(player);
         }
+    }
+
+    public static void clearServerPlayers() {
+        serverPlayers.clear();
+    }
+
+    public static void clearClientPlayers() {
+        clientPlayers.clear();
     }
 
     public void invalidateCache() {
