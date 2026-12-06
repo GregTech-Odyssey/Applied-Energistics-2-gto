@@ -65,7 +65,7 @@ public abstract class Common implements CraftingRecipe {
         return CraftingBookCategory.EQUIPMENT;
     }
 
-    protected static boolean canMerge(ItemStack first, ItemStack second) {
+    protected static boolean canMerge(ItemStack first, ItemStack second, String... terminalNames) {
         if (!(first.getItem() instanceof WirelessTerminalItem itemFirst)
                 || !(second.getItem() instanceof WirelessTerminalItem itemSecond)) {
             return false;
@@ -87,6 +87,10 @@ public abstract class Common implements CraftingRecipe {
         }
 
         ItemStack testWut = firstIsWut ? first.copy() : new ItemStack(AE2wtlib.UNIVERSAL_TERMINAL);
+        CompoundTag testTag = testWut.getOrCreateTag();
+        for (String terminalName : terminalNames) {
+            testTag.putBoolean(terminalName, true);
+        }
         IUpgradeInventory testUpgrades = ((ItemWUT) testWut.getItem()).getUpgrades(testWut);
         if (!firstIsWut) {
             for (ItemStack upgrade : itemFirst.getUpgrades(first)) {

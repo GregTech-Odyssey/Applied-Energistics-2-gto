@@ -50,7 +50,7 @@ public class Combine extends Common {
         ItemStack termB = InputHelper.getInputStack(inv, terminalB);
         return !termA.isEmpty() && !termB.isEmpty()
                 && InputHelper.getInputCount(inv) == 2
-                && canMerge(termA, termB);
+                && canMerge(termA, termB, terminalAName, terminalBName);
     }
 
     @Override
