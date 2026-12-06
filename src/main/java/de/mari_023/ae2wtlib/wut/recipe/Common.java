@@ -4,6 +4,7 @@ import java.util.Iterator;
 
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
@@ -16,6 +17,7 @@ import appeng.api.config.Actionable;
 import appeng.api.upgrades.IUpgradeInventory;
 import appeng.items.tools.powered.WirelessTerminalItem;
 import appeng.items.tools.powered.powersink.AEBasePoweredItem;
+import appeng.util.inv.AppEngInternalInventory;
 
 public abstract class Common implements CraftingRecipe {
     /**
@@ -27,6 +29,9 @@ public abstract class Common implements CraftingRecipe {
      * NBT key used for {@link IUpgradeInventory}
      */
     private static final String TAG_UPGRADES = "upgrades";
+    private static final String TAG_SINGULARITY = "singularity";
+    private static final String TAG_VIEWCELLS = "viewcells";
+    private static final int VIEWCELL_SLOTS = 5;
 
     protected final ItemStack outputStack = new ItemStack(AE2wtlib.UNIVERSAL_TERMINAL);
     protected final ResourceLocation id;
@@ -58,6 +63,52 @@ public abstract class Common implements CraftingRecipe {
     @Override
     public CraftingBookCategory category() {
         return CraftingBookCategory.EQUIPMENT;
+    }
+
+    protected static boolean canMerge(ItemStack first, ItemStack second) {
+        if (!(first.getItem() instanceof WirelessTerminalItem itemFirst)
+                || !(second.getItem() instanceof WirelessTerminalItem itemSecond)) {
+            return false;
+        }
+        if (countInventoryItems(first, TAG_SINGULARITY) > 0 && countInventoryItems(second, TAG_SINGULARITY) > 0) {
+            return false;
+        }
+        if (countInventoryItems(first, TAG_VIEWCELLS) + countInventoryItems(second, TAG_VIEWCELLS) > VIEWCELL_SLOTS) {
+            return false;
+        }
+
+        IUpgradeInventory secondUpgrades = itemSecond.getUpgrades(second);
+        boolean firstIsWut = first.getItem() instanceof ItemWUT;
+        if (firstIsWut && secondUpgrades.isEmpty()) {
+            return true;
+        }
+        if (!firstIsWut && itemFirst.getUpgrades(first).isEmpty() && secondUpgrades.isEmpty()) {
+            return true;
+        }
+
+        ItemStack testWut = firstIsWut ? first.copy() : new ItemStack(AE2wtlib.UNIVERSAL_TERMINAL);
+        IUpgradeInventory testUpgrades = ((ItemWUT) testWut.getItem()).getUpgrades(testWut);
+        if (!firstIsWut) {
+            for (ItemStack upgrade : itemFirst.getUpgrades(first)) {
+                if (!testUpgrades.addItems(upgrade.copy()).isEmpty()) {
+                    return false;
+                }
+            }
+        }
+        for (ItemStack upgrade : secondUpgrades) {
+            if (!testUpgrades.addItems(upgrade.copy()).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int countInventoryItems(ItemStack stack, String key) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains(key, Tag.TAG_LIST)) {
+            return 0;
+        }
+        return tag.getList(key, Tag.TAG_COMPOUND).size();
     }
 
     /**
@@ -99,6 +150,20 @@ public abstract class Common implements CraftingRecipe {
         toMergeTag.remove(CURRENT_POWER_NBT_KEY);
         toMergeTag.remove(MAX_POWER_NBT_KEY);
         toMergeTag.remove(TAG_UPGRADES);
+        if (wutTag.contains(TAG_VIEWCELLS, Tag.TAG_LIST) && toMergeTag.contains(TAG_VIEWCELLS, Tag.TAG_LIST)) {
+            AppEngInternalInventory wutViewCells = new AppEngInternalInventory(VIEWCELL_SLOTS);
+            AppEngInternalInventory mergeViewCells = new AppEngInternalInventory(VIEWCELL_SLOTS);
+            wutViewCells.readFromNBT(wutTag, TAG_VIEWCELLS);
+            mergeViewCells.readFromNBT(toMergeTag, TAG_VIEWCELLS);
+            for (ItemStack cell : mergeViewCells) {
+                wutViewCells.addItems(cell);
+            }
+            wutViewCells.writeToNBT(wutTag, TAG_VIEWCELLS);
+            toMergeTag.remove(TAG_VIEWCELLS);
+        }
+        if (wutTag.contains(TAG_SINGULARITY, Tag.TAG_LIST)) {
+            toMergeTag.remove(TAG_SINGULARITY);
+        }
         wutTag.merge(toMergeTag);
         wut.setTag(wutTag);
 

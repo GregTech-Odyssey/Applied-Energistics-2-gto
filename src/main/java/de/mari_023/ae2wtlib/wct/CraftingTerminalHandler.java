@@ -5,18 +5,18 @@ import org.jetbrains.annotations.Nullable;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import de.mari_023.ae2wtlib.Platform;
 import de.mari_023.ae2wtlib.terminal.WTMenuHost;
 import de.mari_023.ae2wtlib.wct.magnet_card.MagnetHost;
 import de.mari_023.ae2wtlib.wut.WUTHandler;
-import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKeyLongMap;
 import appeng.menu.locator.MenuLocator;
 
 import com.gto.ae.hooks.WirelessSignalHooks;
@@ -30,8 +30,8 @@ public class CraftingTerminalHandler {
     private ItemStack craftingTerminal = ItemStack.EMPTY;
     private WTMenuHost menuHost;
     private MenuLocator locator;
-    private Reference2LongOpenHashMap<Item> restockAbleItems = new Reference2LongOpenHashMap<>();
-    private Reference2LongOpenHashMap<Item> restockScratch = new Reference2LongOpenHashMap<>();
+    private AEKeyLongMap<AEItemKey> restockAbleItems = new AEKeyLongMap<>();
+    private AEKeyLongMap<AEItemKey> restockScratch = new AEKeyLongMap<>();
     private int lastMagnetTick = Integer.MIN_VALUE;
     private MagnetHost magnetHost;
 
@@ -157,23 +157,28 @@ public class CraftingTerminalHandler {
     }
 
     public long getAccessibleAmount(ItemStack stack) {
-        return stack.getCount() + Math.max(0L, restockAbleItems.getLong(stack.getItem()));
+        AEItemKey key = AEItemKey.of(stack);
+        return stack.getCount() + (key == null ? 0L : Math.max(0L, restockAbleItems.getAmount(key)));
     }
 
     public boolean isRestockable(ItemStack stack) {
-        return !restockAbleItems.isEmpty() && restockAbleItems.containsKey(stack.getItem());
+        if (restockAbleItems.isEmpty()) {
+            return false;
+        }
+        AEItemKey key = AEItemKey.of(stack);
+        return key != null && restockAbleItems.contains(key);
     }
 
-    public Reference2LongOpenHashMap<Item> getRestockAbleItems() {
+    public AEKeyLongMap<AEItemKey> getRestockAbleItems() {
         return restockAbleItems;
     }
 
-    public Reference2LongOpenHashMap<Item> getRestockScratch() {
+    public AEKeyLongMap<AEItemKey> getRestockScratch() {
         return restockScratch;
     }
 
     public void swapRestockBuffers() {
-        Reference2LongOpenHashMap<Item> prev = restockAbleItems;
+        AEKeyLongMap<AEItemKey> prev = restockAbleItems;
         restockAbleItems = restockScratch;
         restockScratch = prev;
     }
@@ -186,7 +191,7 @@ public class CraftingTerminalHandler {
         return true;
     }
 
-    public void setRestockAbleItems(Reference2LongOpenHashMap<Item> items) {
+    public void setRestockAbleItems(AEKeyLongMap<AEItemKey> items) {
         restockAbleItems = items;
     }
 

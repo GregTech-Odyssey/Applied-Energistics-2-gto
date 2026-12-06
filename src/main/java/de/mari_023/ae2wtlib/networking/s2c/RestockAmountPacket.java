@@ -2,12 +2,13 @@ package de.mari_023.ae2wtlib.networking.s2c;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 
 import de.mari_023.ae2wtlib.networking.AE2wtlibPacket;
 import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
 import it.unimi.dsi.fastutil.objects.Reference2LongMap;
-import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
+
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKeyLongMap;
 
 public class RestockAmountPacket extends AE2wtlibPacket {
 
@@ -17,13 +18,11 @@ public class RestockAmountPacket extends AE2wtlibPacket {
         super(buf);
     }
 
-    public RestockAmountPacket(Reference2LongOpenHashMap<Item> items) {
+    public RestockAmountPacket(AEKeyLongMap<AEItemKey> items) {
         super(createBuffer());
         buf.writeVarInt(items.size());
-        var it = items.reference2LongEntrySet().fastIterator();
-        while (it.hasNext()) {
-            Reference2LongMap.Entry<Item> entry = it.next();
-            buf.writeVarInt(Item.getId(entry.getKey()));
+        for (Reference2LongMap.Entry<AEItemKey> entry : items) {
+            entry.getKey().writeToPacket(buf);
             buf.writeVarLong(entry.getLongValue());
         }
     }
@@ -32,9 +31,13 @@ public class RestockAmountPacket extends AE2wtlibPacket {
     public void processPacketData(Player player) {
         CraftingTerminalHandler ctHandler = CraftingTerminalHandler.getCraftingTerminalHandler(player);
         int size = buf.readVarInt();
-        Reference2LongOpenHashMap<Item> items = new Reference2LongOpenHashMap<>(size);
+        AEKeyLongMap<AEItemKey> items = new AEKeyLongMap<>(size);
         for (int i = 0; i < size; i++) {
-            items.put(Item.byId(buf.readVarInt()), buf.readVarLong());
+            AEItemKey key = AEItemKey.fromPacket(buf);
+            long amount = buf.readVarLong();
+            if (key != null) {
+                items.set(key, amount);
+            }
         }
         ctHandler.setRestockAbleItems(items);
     }

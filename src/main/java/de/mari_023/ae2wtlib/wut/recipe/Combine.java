@@ -46,8 +46,11 @@ public class Combine extends Common {
 
     @Override
     public boolean matches(CraftingContainer inv, Level world) {
-        return !InputHelper.getInputStack(inv, terminalA).isEmpty()
-                && !InputHelper.getInputStack(inv, terminalB).isEmpty() && InputHelper.getInputCount(inv) == 2;
+        ItemStack termA = InputHelper.getInputStack(inv, terminalA);
+        ItemStack termB = InputHelper.getInputStack(inv, terminalB);
+        return !termA.isEmpty() && !termB.isEmpty()
+                && InputHelper.getInputCount(inv) == 2
+                && canMerge(termA, termB);
     }
 
     @Override

@@ -34,8 +34,10 @@ public class Upgrade extends Common {
     @Override
     public boolean matches(CraftingContainer inv, Level world) {
         ItemStack wut = InputHelper.getInputStack(inv, InputHelper.WUT);
-        return !InputHelper.getInputStack(inv, terminal).isEmpty() && !wut.isEmpty()
-                && InputHelper.getInputCount(inv) == 2 && !WUTHandler.hasTerminal(wut, terminalName);
+        ItemStack term = InputHelper.getInputStack(inv, terminal);
+        return !term.isEmpty() && !wut.isEmpty()
+                && InputHelper.getInputCount(inv) == 2 && !WUTHandler.hasTerminal(wut, terminalName)
+                && canMerge(wut, term);
     }
 
     @Override
