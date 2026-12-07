@@ -176,7 +176,12 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
     }
 
     public boolean stillValid() {
-        return ensureItemStillInSlot();
+        var slot = getSlot();
+        if (slot == null) {
+            return Platform.trinketsPresent() && Platform.isStillPresentTrinkets(getPlayer(), getItemStack());
+        }
+        var expected = getItemStack();
+        return !expected.isEmpty() && getPlayer().getInventory().getItem(slot) == expected;
     }
 
     @Override

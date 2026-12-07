@@ -99,7 +99,7 @@ public class CraftingTerminalHandler {
 
     @Nullable
     private WTMenuHost getMenuHost() {
-        if (menuHost != null && menuHost.rangeCheck() && menuHost.stillValid()) {
+        if (menuHost != null && menuHost.stillValid() && menuHost.rangeCheck()) {
             return menuHost;
         }
 
