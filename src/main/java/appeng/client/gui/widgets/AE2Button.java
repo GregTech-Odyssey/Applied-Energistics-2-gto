@@ -43,7 +43,7 @@ public class AE2Button extends Button {
         RenderSystem.enableBlend();
         RenderSystem.enableDepthTest();
         ResourceLocation texture = !this.active ? BUTTON_DISABLED_TEXTURE
-                : (this.isHovered() ? BUTTON_HIGHLIGHTED_TEXTURE : BUTTON_TEXTURE);
+                : (this.isHoveredOrFocused() ? BUTTON_HIGHLIGHTED_TEXTURE : BUTTON_TEXTURE);
         Blitter.blitNineSliced(pGuiGraphics, texture, this.getX(), this.getY(), 0, this.getWidth(), this.getHeight(),
                 3, 3, 3, 3, 200, 20);
         pGuiGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
