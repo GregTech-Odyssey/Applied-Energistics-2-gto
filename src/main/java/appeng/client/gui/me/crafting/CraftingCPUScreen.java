@@ -40,6 +40,7 @@ import appeng.api.config.CpuSelectionMode;
 import appeng.api.config.CraftingCpuHeight;
 import appeng.api.config.Settings;
 import appeng.client.gui.AEBaseScreen;
+import appeng.client.gui.Icon;
 import appeng.client.gui.StackWithBounds;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
@@ -48,13 +49,17 @@ import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.Scrollbar;
 import appeng.client.gui.widgets.ServerSettingToggleButton;
 import appeng.client.gui.widgets.SettingToggleButton;
+import appeng.client.gui.widgets.ToggleButton;
 import appeng.core.localization.GuiText;
 import appeng.integration.modules.emi.IStackInteractionScreen;
 import appeng.menu.me.crafting.CraftingCPUMenu;
 import appeng.menu.me.crafting.CraftingStatus;
 import appeng.menu.me.crafting.CraftingStatusEntry;
 
+import com.gto.ae.client.gui.crafting.CraftingTreeRenderer;
 import com.gto.ae.core.localization.ExtendedLangs;
+import com.gto.ae.crafting.tree.CraftingTreeDelta;
+import com.gto.ae.crafting.tree.CraftingTreeSnapshot;
 
 /**
  * This screen shows the current crafting job that a crafting CPU is working on (if any).
@@ -67,6 +72,9 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
     private static final int MIN_ROWS = 2;
 
     private final CraftingStatusTableRenderer table;
+    private final CraftingTreeRenderer treeRenderer;
+    private final ToggleButton treeModeButton;
+    private boolean treeMode;
 
     private final Button cancel;
 
@@ -95,6 +103,7 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         this.background = new TiledBackground(background, HEADER_HEIGHT, ROW_HEIGHT, BASE_ROWS);
 
         this.table = new CraftingStatusTableRenderer(this, 9, 19);
+        this.treeRenderer = new CraftingTreeRenderer(this, 9, 19, 203, BASE_ROWS * ROW_HEIGHT);
 
         this.scrollbar = widgets.addScrollBar("scrollbar", Scrollbar.BIG);
 
@@ -111,6 +120,7 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         searchField.setMaxLength(100);
         searchField.setResponder(term -> {
             materialSearch.setSearchTerm(term);
+            treeRenderer.setSearchTerm(term);
             scrollbar.setCurrentScroll(0);
         });
 
@@ -118,6 +128,15 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
         this.schedulingModeButton = new ServerSettingToggleButton<>(Settings.CPU_SELECTION_MODE,
                 CpuSelectionMode.ANY);
+
+        this.treeModeButton = new ToggleButton(Icon.VIEW_MODE_CRAFTING, Icon.VIEW_MODE_ALL, this::setTreeMode);
+        this.treeModeButton.setTooltipOn(List.of(
+                ExtendedLangs.CraftingGridMode.text(),
+                ExtendedLangs.CraftingGridModeHint.text()));
+        this.treeModeButton.setTooltipOff(List.of(
+                ExtendedLangs.CraftingTreeMode.text(),
+                ExtendedLangs.CraftingTreeModeHint.text()));
+        this.addToLeftToolbar(this.treeModeButton);
 
         // Purely a client-side layout preference, so it is offered on the crafting status screen as well.
         this.addToLeftToolbar(new SettingToggleButton<>(Settings.CRAFTING_CPU_HEIGHT,
@@ -146,7 +165,15 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         this.visibleRows = this.getVisibleRows();
         this.imageHeight = this.background.getHeight(this.visibleRows);
         this.table.setRows(this.visibleRows);
+        this.treeRenderer.setSize(Math.max(120, this.imageWidth - 18), this.visibleRows * ROW_HEIGHT);
         this.scrollbar.setHeight(this.visibleRows * ROW_HEIGHT - 1);
+    }
+
+    private void setTreeMode(boolean active) {
+        this.treeMode = active;
+        this.treeModeButton.setState(active);
+        this.scrollbar.setVisible(!active);
+        this.menu.setTreeViewActive(active);
     }
 
     /**
@@ -230,8 +257,10 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         dialogTitle.setMessage(title);
 
         final int size = materialSearch.filter(getVisualEntries()).size();
+        scrollbar.setVisible(!treeMode);
         scrollbar.setRange(0, this.table.getScrollableRows(size), 1);
 
+        this.treeModeButton.setState(this.treeMode);
         this.schedulingModeButton.set(this.menu.getSchedulingMode());
     }
 
@@ -250,20 +279,74 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX, int mouseY) {
         super.drawFG(guiGraphics, offsetX, offsetY, mouseX, mouseY);
 
-        if (status != null) {
+        if (treeMode) {
+            this.treeRenderer.render(guiGraphics, mouseX, mouseY);
+        } else if (status != null) {
             this.table.render(guiGraphics, mouseX, mouseY, materialSearch.filter(status.getEntries()),
                     scrollbar.getCurrentScroll());
         }
     }
 
+    @Override
+    protected void renderTooltip(GuiGraphics guiGraphics, int x, int y) {
+        if (treeMode) {
+            var lines = this.treeRenderer.getTooltip(x, y);
+            if (lines != null && !lines.isEmpty()) {
+                drawTooltipWithHeader(guiGraphics, x, y, lines);
+                return;
+            }
+        }
+        super.renderTooltip(guiGraphics, x, y);
+    }
+
+    @Override
+    public boolean mouseClicked(double xCoord, double yCoord, int btn) {
+        if (treeMode && this.treeRenderer.mouseClicked(xCoord, yCoord, btn)) {
+            return true;
+        }
+        return super.mouseClicked(xCoord, yCoord, btn);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (treeMode && this.treeRenderer.mouseReleased(mouseX, mouseY, button)) {
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (treeMode && this.treeRenderer.mouseDragged(mouseX, mouseY, button)) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double wheelDelta) {
+        if (treeMode && this.treeRenderer.mouseScrolled(x, y, wheelDelta)) {
+            return true;
+        }
+        return super.mouseScrolled(x, y, wheelDelta);
+    }
+
     @org.jetbrains.annotations.Nullable
     @Override
     public StackWithBounds getStackUnderMouse(double mouseX, double mouseY) {
-        var hovered = table.getHoveredStack();
+        var hovered = treeMode ? treeRenderer.getHoveredStack() : table.getHoveredStack();
         if (hovered != null) {
             return hovered;
         }
         return super.getStackUnderMouse(mouseX, mouseY);
+    }
+
+    public void postTreeSnapshot(CraftingTreeSnapshot snapshot) {
+        this.treeRenderer.applySnapshot(snapshot);
+    }
+
+    public void postTreeDelta(CraftingTreeDelta delta) {
+        this.treeRenderer.applyDelta(delta);
     }
 
     @Override

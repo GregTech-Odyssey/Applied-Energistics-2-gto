@@ -40,6 +40,8 @@ import appeng.hooks.ticking.TickHandler;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
 
+import com.gto.ae.crafting.tree.CraftingTreeProvider;
+
 /**
  * Stores the crafting logic of a crafting CPU.
  */
@@ -121,5 +123,13 @@ public abstract class CraftingCpuLogic {
 
     public boolean isCantStoreItems() {
         return cantStoreItems;
+    }
+
+    /**
+     * Optional read-only provider for live crafting tree views. Returns {@code null} when unsupported.
+     */
+    @Nullable
+    public CraftingTreeProvider getCraftingTreeProvider() {
+        return null;
     }
 }

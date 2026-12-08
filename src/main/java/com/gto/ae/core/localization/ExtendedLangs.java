@@ -188,7 +188,22 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     TerminalFreezeUpdatesOn("终端内容已冻结，仅在放入或取出物品时更新（点击以取消冻结）",
             "Terminal content is frozen and only updates when items are inserted or extracted (click to unfreeze)"),
     TerminalFreezeUpdatesOff("冻结终端内容，使其不随ME网络的变化而更新",
-            "Freeze the terminal content so that it no longer updates with changes in the ME network"),;
+            "Freeze the terminal content so that it no longer updates with changes in the ME network"),
+    CraftingTreeMode("合成树视图", "Crafting Tree View"),
+    CraftingGridMode("网格视图", "Grid View"),
+    CraftingTreeModeHint("切换到实时合成树，按依赖关系查看步骤进度",
+            "Switch to live crafting tree to inspect step dependencies"),
+    CraftingGridModeHint("切换回标准网格视图", "Switch back to standard grid view"),
+    CraftingTreeEmpty("当前 CPU 没有正在执行的合成任务", "No active crafting job on this CPU"),
+    CraftingTreeQueued("排队中：%s 次", "Queued: %s"),
+    CraftingTreeSubmitted("已发出：%s 次", "Submitted: %s"),
+    CraftingTreePlanned("计划总计：%s 次", "Planned: %s"),
+    CraftingTreeWaiting("等待回收：%s", "Waiting: %s"),
+    CraftingTreeWaitingShared("等待回收（作业级汇总）：%s", "Waiting (job total): %s"),
+    CraftingTreeDone("已完成", "Completed"),
+    CraftingTreeTruncated("仅显示前 %s / %s 个步骤", "Showing first %s / %s steps"),
+    CraftingTreeLegacy("旧存档任务：仅显示可恢复的步骤", "Legacy save job: showing recoverable steps only"),
+    CraftingTreeControlsHint("拖动平移 · 滚轮缩放 · 右键重置视角", "Drag to pan · Scroll to zoom · Right-click to reset");
 
     private final String enText;
     private final String cnText;

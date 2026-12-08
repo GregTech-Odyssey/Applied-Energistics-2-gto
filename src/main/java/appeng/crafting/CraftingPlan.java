@@ -20,6 +20,8 @@ package appeng.crafting;
 
 import java.util.Objects;
 
+import org.jetbrains.annotations.Nullable;
+
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -30,12 +32,16 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 
+import com.gto.ae.crafting.tree.CraftingTreePlan;
+
 public final class CraftingPlan implements ICraftingPlan {
     private long gtocore$primaryOutputThreshold = 0; // 当主产物接受次数积累到>此值，即可输出到ae，例如为3，那么当主产物积累到4个时就会输出1个
     private long gtocore$primaryOutputThreatAccumulate = 0; // 主产物接受次数积累
     private long gtocore$primaryOutputThreatAccumulateThreshold = 0; // 发送次数
 
     private Reference2ObjectOpenHashMap<AEKey, Object2LongOpenHashMap<IPatternDetails>> gtocore$allocations; // 某个物品对某些样板优先输出的次数
+    @Nullable
+    private CraftingTreePlan gtocore$treePlan;
 
     private final GenericStack finalOutput;
     private final long bytes;
@@ -171,5 +177,14 @@ public final class CraftingPlan implements ICraftingPlan {
     public void setGtocore$allocations(
             Reference2ObjectOpenHashMap<AEKey, Object2LongOpenHashMap<IPatternDetails>> gtocore$allocations) {
         this.gtocore$allocations = gtocore$allocations;
+    }
+
+    @Nullable
+    public CraftingTreePlan getGtocore$treePlan() {
+        return gtocore$treePlan;
+    }
+
+    public void setGtocore$treePlan(@Nullable CraftingTreePlan gtocore$treePlan) {
+        this.gtocore$treePlan = gtocore$treePlan;
     }
 }

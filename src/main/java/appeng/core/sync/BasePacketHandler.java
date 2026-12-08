@@ -28,6 +28,7 @@ import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 import appeng.core.sync.packets.*;
 
 import com.gto.ae.core.sync.packets.ConfigButtonDirectPacket;
+import com.gto.ae.core.sync.packets.CraftingTreePacket;
 import com.gto.ae.core.sync.packets.FacilityClearPacket;
 import com.gto.ae.core.sync.packets.FacilityManagementPacket;
 
@@ -95,7 +96,9 @@ public class BasePacketHandler {
 
         CONFIG_BUTTON_DIRECT(ConfigButtonDirectPacket.class, ConfigButtonDirectPacket::new),
 
-        SPATIAL_BLOCK_ENTITY(SpatialBlockEntityPacket.class, SpatialBlockEntityPacket::new);
+        SPATIAL_BLOCK_ENTITY(SpatialBlockEntityPacket.class, SpatialBlockEntityPacket::new),
+
+        CRAFTING_TREE(CraftingTreePacket.class, CraftingTreePacket::new);
 
         private final Function<FriendlyByteBuf, BasePacket> factory;
 
