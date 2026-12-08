@@ -32,8 +32,10 @@ public interface IUniversalWirelessTerminalItem {
 
     @Nullable
     default ItemMenuHost getMenuHost(Player player, MenuLocator locator, ItemStack stack) {
-        return WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack)).wTMenuHostFactory().create(player,
-                null, stack, (p, subMenu) -> tryOpen(player, locator, stack, true));
+        var def = WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack));
+        return def == null ? null
+                : def.wTMenuHostFactory().create(player, null, stack,
+                        (p, subMenu) -> tryOpen(player, locator, stack, true));
     }
 
     MenuType<?> getMenuType(ItemStack stack);

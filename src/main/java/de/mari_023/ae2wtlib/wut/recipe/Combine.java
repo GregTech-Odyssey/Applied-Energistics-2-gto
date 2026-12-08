@@ -55,8 +55,9 @@ public class Combine extends Common {
 
     @Override
     public ItemStack assemble(CraftingContainer inv, RegistryAccess registryAccess) {
-        ItemStack wut = mergeTerminal(outputStack.copy(), InputHelper.getInputStack(inv, terminalA), terminalAName);
-        wut = mergeTerminal(wut, InputHelper.getInputStack(inv, terminalB), terminalBName);
+        ItemStack wut = mergeTerminal(outputStack.copy(), InputHelper.getInputStack(inv, terminalA).copy(),
+                terminalAName);
+        wut = mergeTerminal(wut, InputHelper.getInputStack(inv, terminalB).copy(), terminalBName);
 
         return wut;
     }

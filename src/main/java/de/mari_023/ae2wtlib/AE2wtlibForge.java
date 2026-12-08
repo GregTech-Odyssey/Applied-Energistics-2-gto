@@ -80,7 +80,7 @@ public class AE2wtlibForge {
         }
         var item = event.getItemStack();
         AE2wtlibEvents.restock(player, item, item.getCount(), stack -> player.setItemInHand(event.getHand(), stack),
-                event.getHand());
+                event.getHand(), false);
     }
 
     @SubscribeEvent(priority = EventPriority.NORMAL)

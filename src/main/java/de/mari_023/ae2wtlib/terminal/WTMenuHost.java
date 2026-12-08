@@ -56,6 +56,7 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
 
     public void updateUpgrades(ItemStack stack, IUpgradeInventory upgrades) {
         upgradeInventory = upgrades;
+        quantumBridge = null;
     }
 
     protected void readFromNbt() {
@@ -72,6 +73,9 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
 
     @Override
     public void onChangeInventory(InternalInventory inv, int slot) {
+        if (inv == singularityInventory) {
+            quantumBridge = null;
+        }
         saveChanges();
     }
 
@@ -100,6 +104,10 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
 
     public boolean isQuantumLinked() {
         targetGrid = refreshSignalGrid();
+        if (upgradeInventory.getInstalledUpgrades(AE2wtlib.QUANTUM_BRIDGE_CARD) <= 0) {
+            quantumBridge = null;
+            return false;
+        }
         long frequency = ItemWT.getQEFrequency(getItemStack(), singularityInventory);
         if (quantumBridge == null) {
             quantumBridge = ItemWT.getQuantumBridge(getItemStack(), getPlayer().level(), singularityInventory,
@@ -107,15 +115,25 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
             if (quantumBridge == null)
                 return false;
         } else {
+            boolean needRefresh = false;
             if (quantumBridge instanceof QuantumCluster quantumCluster) {
-                if (quantumCluster.getCenter() == null)
+                if (quantumCluster.getCenter() == null) {
+                    needRefresh = true;
+                } else {
+                    long frequencyOther = quantumCluster.getCenter().getQEFrequency();
+                    if (!(frequencyOther == frequency || frequencyOther == -frequency)) {
+                        needRefresh = true;
+                    }
+                }
+            } else {
+                needRefresh = true;
+            }
+            if (needRefresh) {
+                quantumBridge = ItemWT.getQuantumBridge(getItemStack(), getPlayer().level(), singularityInventory,
+                        upgradeInventory);
+                if (quantumBridge == null)
                     return false;
-                long frequencyOther = quantumCluster.getCenter().getQEFrequency();
-                if (!(frequencyOther == frequency || frequencyOther == -frequency))
-                    if (ItemWT.findQuantumBridge(getPlayer().level(), frequency) == null)
-                        return false;
-            } else if (ItemWT.findQuantumBridge(getPlayer().level(), frequency) == null)
-                return false;
+            }
         }
         var node = quantumBridge.getActionableNode();
         if (node == null || WirelessSignalHooks.get().isBlocked(getPlayer().level(), node))
@@ -151,7 +169,7 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
     }
 
     private void recharge() {
-        if (quantumBridge == null)
+        if (!isQuantumLinked())
             return;
         if (getItemStack().getItem() instanceof AEBasePoweredItem item) {
             double missing = item.getAEMaxPower(getItemStack()) - item.getAECurrentPower(getItemStack());

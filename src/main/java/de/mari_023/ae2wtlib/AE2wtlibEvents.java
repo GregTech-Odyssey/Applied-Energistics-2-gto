@@ -33,11 +33,16 @@ public class AE2wtlibEvents {
      * @param setStack A callback for setting the final modified item stack
      */
     public static void restock(ServerPlayer player, ItemStack item, int count, Consumer<ItemStack> setStack) {
-        restock(player, item, count, setStack, null);
+        restock(player, item, count, setStack, null, true);
     }
 
     public static void restock(ServerPlayer player, ItemStack item, int count, Consumer<ItemStack> setStack,
             InteractionHand hand) {
+        restock(player, item, count, setStack, hand, true);
+    }
+
+    public static void restock(ServerPlayer player, ItemStack item, int count, Consumer<ItemStack> setStack,
+            InteractionHand hand, boolean allowReturnToNetwork) {
         if (player.isCreative())
             return;
         if (item.isEmpty())
@@ -47,7 +52,7 @@ public class AE2wtlibEvents {
                 || cTHandler.getTargetGrid() == null || cTHandler.getTargetGrid().getStorageService() == null)
             return;
         int toAdd = Math.max(item.getMaxStackSize() / 2, 1) - count;
-        if (toAdd == 0)
+        if (toAdd == 0 || (toAdd < 0 && !allowReturnToNetwork))
             return;
 
         long changed;
@@ -65,6 +70,10 @@ public class AE2wtlibEvents {
 
         item.setCount(count + (int) changed);
         setStack.accept(item);
+        if (count == 0) {
+            player.inventoryMenu.broadcastChanges();
+            return;
+        }
         int slot;
         if (hand == InteractionHand.MAIN_HAND) {
             slot = player.getInventory().selected;

@@ -48,8 +48,10 @@ public abstract class ItemWT extends WirelessTerminalItem implements IUniversalW
 
     @Nullable
     public ItemMenuHost getMenuHost(Player player, int slot, ItemStack stack, @Nullable BlockPos pos) {
-        return WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack)).wTMenuHostFactory().create(player,
-                slot, stack, (p, subMenu) -> tryOpen(player, MenuLocators.forInventorySlot(slot), stack, true));
+        var def = WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack));
+        return def == null ? null
+                : def.wTMenuHostFactory().create(player, slot, stack,
+                        (p, subMenu) -> tryOpen(player, MenuLocators.forInventorySlot(slot), stack, true));
     }
 
     public boolean isNotReplaceableByPickAction(ItemStack stack, Player player, int inventorySlot) {

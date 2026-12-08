@@ -59,7 +59,8 @@ public class ItemWUT extends ItemWT implements ICurioItem {
 
     @Override
     public MenuType<?> getMenuType(ItemStack stack) {
-        return WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack)).menuType();
+        var def = WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack));
+        return def == null ? null : def.menuType();
     }
 
     @Override
@@ -103,7 +104,8 @@ public class ItemWUT extends ItemWT implements ICurioItem {
     }
 
     public IConfigManager getConfigManager(ItemStack target) {
-        return WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(target)).item().getConfigManager(target);
+        var def = WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(target));
+        return def == null ? super.getConfigManager(target) : def.item().getConfigManager(target);
     }
 
     public void curioTick(SlotContext slotContext, ItemStack stack) {

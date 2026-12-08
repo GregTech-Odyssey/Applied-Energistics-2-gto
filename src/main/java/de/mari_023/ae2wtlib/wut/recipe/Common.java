@@ -138,7 +138,7 @@ public abstract class Common implements CraftingRecipe {
         Iterator<ItemStack> iterator = itemWT.getUpgrades(toMerge).iterator();
         IUpgradeInventory wutUpgrades = itemWUT.getUpgrades(wut);
         while (iterator.hasNext()) {
-            wutUpgrades.addItems(iterator.next());
+            wutUpgrades.addItems(iterator.next().copy());
         }
 
         // update max power
@@ -149,7 +149,8 @@ public abstract class Common implements CraftingRecipe {
 
         // merge nbt
         wutTag = wut.getOrCreateTag();
-        CompoundTag toMergeTag = toMerge.getOrCreateTag().copy();
+        CompoundTag rawToMergeTag = toMerge.getTag();
+        CompoundTag toMergeTag = rawToMergeTag == null ? new CompoundTag() : rawToMergeTag.copy();
         // remove the keys that are already handled
         toMergeTag.remove(CURRENT_POWER_NBT_KEY);
         toMergeTag.remove(MAX_POWER_NBT_KEY);
