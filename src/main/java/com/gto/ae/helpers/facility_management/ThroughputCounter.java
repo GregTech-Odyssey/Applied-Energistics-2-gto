@@ -46,7 +46,7 @@ public class ThroughputCounter {
         if (count == 0) {
             return;
         }
-        map.insert(key, count);
+        map.addTo(key, count);
         hasPositiveValues |= count > 0;
         hasNegativeValues |= count < 0;
     }
@@ -55,7 +55,7 @@ public class ThroughputCounter {
         if (count == 0) {
             return;
         }
-        map.insert(key, -count);
+        map.removeTo(key, count);
         hasPositiveValues |= count < 0;
         hasNegativeValues |= count > 0;
     }
@@ -72,6 +72,10 @@ public class ThroughputCounter {
 
     public boolean hasNegativeValues() {
         return hasNegativeValues;
+    }
+
+    public ThroughputCounter getImmutableView() {
+        return immutableView != null ? immutableView : this;
     }
 
     public void tickRefresh() {
@@ -115,6 +119,7 @@ public class ThroughputCounter {
         }
         var ret = new ThroughputCounter();
         int size = buf.readVarInt();
+        ret.map.ensureCapacity(size);
         for (int i = 0; i < size; i++) {
             var key = AEKey.readKey(buf);
             var value = buf.readVarLong();

@@ -4,11 +4,10 @@ import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 
-import com.google.common.collect.Sets;
-
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -107,7 +106,7 @@ public class FacilityManagementMenu extends AEBaseMenu {
         var filterStatus = settingsHolder.getWorkingFilter();
         var filterHasCpuJobs = settingsHolder.getCraftingJobsFilter();
         var filterIO = settingsHolder.getIOModeFilter();
-        broadcastFacility = filterStatus != this.filterStatus
+        broadcastFacility |= filterStatus != this.filterStatus
                 || filterHasCpuJobs != this.filterHasCpuJobs
                 || filterIO != this.filterIO;
         this.filterStatus = filterStatus;
@@ -150,13 +149,18 @@ public class FacilityManagementMenu extends AEBaseMenu {
 
             if (lastSeenMachines != null) {
                 // Machines that disappeared since last refresh
-                for (int disappeared : Sets.difference(lastSeenMachines, currentSeen)) {
-                    sendPacketToClient(FacilityManagementPacket.forRemoval(disappeared));
+                var it = lastSeenMachines.iterator();
+                while (it.hasNext()) {
+                    int disappeared = it.nextInt();
+                    if (!currentSeen.contains(disappeared)) {
+                        this.id2MachineSnapshot.remove(disappeared);
+                        sendPacketToClient(FacilityManagementPacket.forRemoval(disappeared));
+                    }
                 }
             }
             lastSeenMachines = currentSeen;
             if (loadingView && !manager.getSavedView().isEmpty()) {
-                frozenView = new IntOpenHashSet(currentSeen);
+                frozenView = currentSeen.clone();
             }
             savingView = false;
             loadingView = false;
@@ -208,10 +212,11 @@ public class FacilityManagementMenu extends AEBaseMenu {
 
         var ioStatistics = machine.getThroughputCounter();
         if (ioStatistics != ThroughputCounter.EMPTY) {
+            var view = ioStatistics.getImmutableView();
             var ioMatch = switch (filterIO) {
-                case IN -> ioStatistics.hasPositiveValues();
-                case OUT -> ioStatistics.hasNegativeValues();
-                case BOTH -> (ioStatistics.hasPositiveValues() && ioStatistics.hasNegativeValues());
+                case IN -> view.hasPositiveValues();
+                case OUT -> view.hasNegativeValues();
+                case BOTH -> (view.hasPositiveValues() && view.hasNegativeValues());
                 default -> true;
             };
             if (!ioMatch) {
@@ -220,7 +225,7 @@ public class FacilityManagementMenu extends AEBaseMenu {
 
             var ioFilter = manager.getFilter();
             var contentMatch = ioFilter == null ||
-                    ioStatistics.map.containsKey(ioFilter) ||
+                    view.map.containsKey(ioFilter) ||
                     machine.getConfiguredSetting().containsKey(ioFilter);
             if (!contentMatch) {
                 return true;
@@ -281,9 +286,19 @@ public class FacilityManagementMenu extends AEBaseMenu {
             sendClientAction(actionOpenGui, facilityUid);
             return;
         }
+        if (lastSeenMachines == null || !lastSeenMachines.contains(facilityUid)) {
+            return;
+        }
         var f = id2MachineSnapshot.get(facilityUid);
         if (f != null) {
             f.openGui(getPlayer());
         }
+    }
+
+    @Override
+    public void removed(Player player) {
+        super.removed(player);
+        this.id2MachineSnapshot.clear();
+        this.lastSeenMachines = null;
     }
 }

@@ -5,6 +5,7 @@ import static appeng.integration.modules.jeirei.TransferHelper.RED_SLOT_HIGHLIGH
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -20,6 +21,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
@@ -53,8 +55,13 @@ public abstract class AbstractRecipeHandler<T extends AEBaseMenu> implements Sta
     public static final int CRAFTING_GRID_HEIGHT = 3;
 
     public final Class<T> containerClass;
-    protected static final ExecutorService executorService = Executors.newSingleThreadExecutor();
+    protected static final ExecutorService executorService = Executors.newSingleThreadExecutor(r -> {
+        var t = new Thread(r, "AE2-EMI-Inventory-Refresh");
+        t.setDaemon(true);
+        return t;
+    });
     protected static volatile EmiPlayerInventory cachedInventory = null;
+    private static volatile AbstractContainerMenu cachedMenu = null;
     protected static final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
 
     public AbstractRecipeHandler(Class<T> containerClass) {
@@ -88,23 +95,33 @@ public abstract class AbstractRecipeHandler<T extends AEBaseMenu> implements Sta
         if (!AEConfig.instance().isExposeNetworkInventoryExternal()) {
             return StandardRecipeHandler.super.getInventory(screen);
         }
+        var currentMenu = screen.getMenu();
+        if (cachedMenu != currentMenu) {
+            cachedMenu = currentMenu;
+            cachedInventory = null;
+        }
         EmiPlayerInventory local = cachedInventory;
 
         if (refreshInProgress.compareAndSet(false, true)) {
             List<EmiStack> preCollected = new ObjectArrayList<>();
             preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_HOTBAR));
             preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_INVENTORY));
-            Collection<GridInventoryEntry> allStacksFromScreen = Set.of();
-            if (screen.getMenu() instanceof MEStorageMenu menu) {
-                allStacksFromScreen = menu.getClientRepo().getAllEntries();
+            addToEmiInventory(screen, preCollected);
+            Collection<GridInventoryEntry> allStacksFromScreen = Collections.emptyList();
+            if (currentMenu instanceof MEStorageMenu menu) {
+                var repo = menu.getClientRepo();
+                if (repo != null) {
+                    allStacksFromScreen = repo.getAllEntries();
+                }
             }
             final var allStacksFromScreenFinal = ImmutableSet.copyOf(allStacksFromScreen);
+            final var targetMenu = currentMenu;
             executorService.submit(() -> {
                 try {
                     preCollected.addAll(InventoryUtils.getExistingStacks(allStacksFromScreenFinal));
-                    List<EmiStack> allStack = new ObjectArrayList<>(preCollected);
-                    addToEmiInventory(screen, allStack);
-                    cachedInventory = new EmiPlayerInventory(allStack);
+                    if (cachedMenu == targetMenu) {
+                        cachedInventory = new EmiPlayerInventory(preCollected);
+                    }
                 } catch (Exception e) {
                     e.printStackTrace();
                 } finally {

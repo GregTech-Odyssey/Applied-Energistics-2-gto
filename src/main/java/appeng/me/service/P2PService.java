@@ -20,8 +20,6 @@ package appeng.me.service;
 
 import java.util.*;
 
-import com.google.common.collect.ImmutableList;
-
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.nbt.CompoundTag;
@@ -87,19 +85,28 @@ public class P2PService implements IGridService, IGridServiceProvider {
             if (tunnel instanceof MEP2PTunnelPart && !node.hasFlag(GridFlags.REQUIRE_CHANNEL)) {
                 return;
             }
-            all.forEach(P2PTunnelPart::update);
+            short freq = tunnel.getFrequency();
             all.remove(tunnel);
             if (tunnel.isOutput()) {
-                var outputs = this.outputs.get(tunnel.getFrequency());
-                if (outputs != null)
+                var outputs = this.outputs.get(freq);
+                if (outputs != null) {
                     outputs.remove(tunnel);
+                    if (outputs.isEmpty()) {
+                        this.outputs.remove(freq);
+                    }
+                }
             } else {
-                var inputs = this.inputs.get(tunnel.getFrequency());
-                if (inputs != null)
+                var inputs = this.inputs.get(freq);
+                if (inputs != null) {
                     inputs.remove(tunnel);
+                    if (inputs.isEmpty()) {
+                        this.inputs.remove(freq);
+                    }
+                }
             }
-
-            this.updateTunnel(tunnel.getFrequency(), !tunnel.isOutput(), false);
+            tunnel.update();
+            this.refreshFrequency(freq);
+            this.updateTunnel(freq, !tunnel.isOutput(), false);
         }
     }
 
@@ -109,17 +116,17 @@ public class P2PService implements IGridService, IGridServiceProvider {
             if (tunnel instanceof MEP2PTunnelPart && !node.hasFlag(GridFlags.REQUIRE_CHANNEL)) {
                 return;
             }
+            short freq = tunnel.getFrequency();
             all.add(tunnel);
-            all.forEach(P2PTunnelPart::update);
             // AELog.info( "add-" + (t.output ? "output: " : "input: ") + t.freq );
 
             if (tunnel.isOutput()) {
-                this.outputs.computeIfAbsent(tunnel.getFrequency(), k -> new ArrayList<>()).add(tunnel);
+                this.outputs.computeIfAbsent(freq, k -> new ArrayList<>()).add(tunnel);
             } else {
-                this.inputs.computeIfAbsent(tunnel.getFrequency(), k -> new ArrayList<>()).add(tunnel);
+                this.inputs.computeIfAbsent(freq, k -> new ArrayList<>()).add(tunnel);
             }
-
-            this.updateTunnel(tunnel.getFrequency(), !tunnel.isOutput(), false);
+            this.refreshFrequency(freq);
+            this.updateTunnel(freq, !tunnel.isOutput(), false);
         }
     }
 
@@ -148,30 +155,54 @@ public class P2PService implements IGridService, IGridServiceProvider {
         }
     }
 
-    public void updateFreq(P2PTunnelPart t, short newFrequency) {
-        var outputs = this.outputs.get(t.getFrequency());
-        if (outputs != null)
-            outputs.remove(t);
-        var inputs = this.inputs.get(t.getFrequency());
-        if (inputs != null)
-            inputs.remove(t);
+    private void refreshFrequency(short freq) {
+        var outs = this.outputs.get(freq);
+        if (outs != null) {
+            for (var p : outs) {
+                p.update();
+            }
+        }
+        var ins = this.inputs.get(freq);
+        if (ins != null) {
+            for (var p : ins) {
+                p.update();
+            }
+        }
+    }
 
+    public void updateFreq(P2PTunnelPart t, short newFrequency) {
         var oldFrequency = t.getFrequency();
+        var outputs = this.outputs.get(oldFrequency);
+        if (outputs != null) {
+            outputs.remove(t);
+            if (outputs.isEmpty()) {
+                this.outputs.remove(oldFrequency);
+            }
+        }
+        var inputs = this.inputs.get(oldFrequency);
+        if (inputs != null) {
+            inputs.remove(t);
+            if (inputs.isEmpty()) {
+                this.inputs.remove(oldFrequency);
+            }
+        }
+
         t.setFrequency(newFrequency);
 
         if (t.isOutput()) {
-            this.outputs.computeIfAbsent(t.getFrequency(), k -> new ArrayList<>()).add(t);
+            this.outputs.computeIfAbsent(newFrequency, k -> new ArrayList<>()).add(t);
         } else {
-            this.inputs.computeIfAbsent(t.getFrequency(), k -> new ArrayList<>()).add(t);
+            this.inputs.computeIfAbsent(newFrequency, k -> new ArrayList<>()).add(t);
         }
 
         if (oldFrequency != newFrequency) {
+            this.refreshFrequency(oldFrequency);
             this.updateTunnel(oldFrequency, true, true);
             this.updateTunnel(oldFrequency, false, true);
         }
+        this.refreshFrequency(newFrequency);
         this.updateTunnel(newFrequency, true, true);
         this.updateTunnel(newFrequency, false, true);
-        all.forEach(P2PTunnelPart::update);
     }
 
     public short newFrequency() {
@@ -208,13 +239,13 @@ public class P2PService implements IGridService, IGridServiceProvider {
                 if (outputs == null) {
                     return Collections.emptyList();
                 } else {
-                    var list = new ArrayList<>(outputs.size());
+                    var list = new it.unimi.dsi.fastutil.objects.ObjectArrayList<T>(outputs.size());
                     for (var output : outputs) {
                         if (c.isInstance(output)) {
-                            list.add(output);
+                            list.add(c.cast(output));
                         }
                     }
-                    return (List) ImmutableList.copyOf(list);
+                    return list;
                 }
             } else {
                 return Collections.emptyList();

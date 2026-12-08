@@ -318,8 +318,8 @@ public class Repo implements IClientRepo {
     /**
      * Computes free slot indices by AEKey. Used to replace removed items by items that are visually indistinguishable.
      */
-    private Map<AEKey, IntList> getFreeSlots(List<GridInventoryEntry> slots) {
-        Map<AEKey, IntList> freeSlots = new AEKeyObjectMap<>();
+    private AEKeyObjectMap<AEKey, IntArrayList> getFreeSlots(List<GridInventoryEntry> slots) {
+        AEKeyObjectMap<AEKey, IntArrayList> freeSlots = new AEKeyObjectMap<>();
 
         for (int i = 0; i < slots.size(); ++i) {
             var entry = slots.get(i);
@@ -337,7 +337,7 @@ public class Repo implements IClientRepo {
     }
 
     private static boolean takeOverSlotOccupiedByRemovedItem(GridInventoryEntry serverEntry,
-            Map<AEKey, IntList> freeSlots, List<GridInventoryEntry> slots) {
+            AEKeyObjectMap<AEKey, IntArrayList> freeSlots, List<GridInventoryEntry> slots) {
         IntList freeSlotIndices = freeSlots.get(serverEntry.getWhat());
         if (freeSlotIndices == null) {
             return false;
@@ -452,6 +452,7 @@ public class Repo implements IClientRepo {
     public final void clear() {
         this.entries.clear();
         this.byKey.clear();
+        this.craftableKeys.clear();
         this.view.clear();
         this.craftingPinnedRow.clear();
         this.manualPinnedView.clear();

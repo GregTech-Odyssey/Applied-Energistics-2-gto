@@ -157,7 +157,17 @@ public class MEInventoryHandler extends DelegatingMEInventory {
                 var mode = this.partitionListMode;
                 var cache = this.filterCache;
                 cache.clear();
-                super.getAvailableStacks(cache);
+                var query = StorageQuery.current();
+                if (query != null) {
+                    query.filterDepth++;
+                }
+                try {
+                    super.getAvailableStacks(cache);
+                } finally {
+                    if (query != null) {
+                        query.filterDepth--;
+                    }
+                }
                 if (mode == IncludeExclude.WHITELIST && list.isStrict() && list.size() < cache.size()) {
                     for (var key : list.getItems()) {
                         var entry = cache.get(key);
@@ -173,6 +183,7 @@ public class MEInventoryHandler extends DelegatingMEInventory {
                         }
                     }
                 }
+                cache.clear();
             }
         } finally {
             this.gettingAvailableContent = false;

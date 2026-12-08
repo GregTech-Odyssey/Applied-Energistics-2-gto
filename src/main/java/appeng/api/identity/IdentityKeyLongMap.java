@@ -5,7 +5,6 @@ import static it.unimi.dsi.fastutil.HashCommon.arraySize;
 import java.util.Iterator;
 import java.util.function.ObjLongConsumer;
 
-import org.apache.commons.lang3.ArrayUtils;
 import org.jetbrains.annotations.NotNull;
 
 import it.unimi.dsi.fastutil.HashCommon;
@@ -48,15 +47,6 @@ public class IdentityKeyLongMap<K extends IdentityKey> extends Reference2LongOpe
         map.object2LongEntrySet().fastForEach(e -> set(e.getKey(), e.getLongValue()));
     }
 
-    public final void fastClear() {
-        if (size == 0)
-            return;
-        size = 0;
-        containsNullKey = false;
-        key = (K[]) IdentityKey.EMPTY_IDENTITY_KEY_ARRAY;
-        value = ArrayUtils.EMPTY_LONG_ARRAY;
-    }
-
     @Override
     public final @NotNull Iterator<Entry<K>> iterator() {
         return reference2LongEntrySet().fastIterator();
@@ -65,7 +55,7 @@ public class IdentityKeyLongMap<K extends IdentityKey> extends Reference2LongOpe
     @Override
     public final long put(final K k, final long v) {
         if (k == null) {
-            return 0;
+            return defRetValue;
         }
         final int pos = IdentityKey.find(key, mask, k);
         if (pos >= 0) {
@@ -75,22 +65,22 @@ public class IdentityKeyLongMap<K extends IdentityKey> extends Reference2LongOpe
             return oldValue;
         }
         insertAt(-pos - 1, k, v);
-        return 0;
+        return defRetValue;
     }
 
     @Override
     public final long removeLong(final Object k) {
         if (!(k instanceof IdentityKey what)) {
-            return 0;
+            return defRetValue;
         }
         final int pos = IdentityKey.find(key, mask, what);
-        return pos >= 0 ? removeAt(pos) : 0;
+        return pos >= 0 ? removeAt(pos) : defRetValue;
     }
 
     @Override
     public final long addTo(final K k, final long incr) {
         if (k == null) {
-            return 0;
+            return defRetValue;
         }
         final int pos = IdentityKey.find(key, mask, k);
         if (pos >= 0) {
@@ -100,13 +90,13 @@ public class IdentityKeyLongMap<K extends IdentityKey> extends Reference2LongOpe
             value[pos] = newValue < 0 && incr > 0 && oldValue > 0 ? Long.MAX_VALUE : newValue;
             return oldValue;
         }
-        insertAt(-pos - 1, k, incr);
-        return 0;
+        insertAt(-pos - 1, k, defRetValue + incr);
+        return defRetValue;
     }
 
     public final long removeTo(final IdentityKey k, final long incr) {
         if (k == null) {
-            return 0;
+            return defRetValue;
         }
         final int pos = IdentityKey.find(key, mask, k);
         if (pos >= 0) {
@@ -116,17 +106,17 @@ public class IdentityKeyLongMap<K extends IdentityKey> extends Reference2LongOpe
             value[pos] = oldValue < 0 && newValue > 0 && incr > 0 ? -Long.MAX_VALUE : newValue;
             return oldValue;
         }
-        insertAt(-pos - 1, k, -incr);
-        return 0;
+        insertAt(-pos - 1, k, defRetValue - incr);
+        return defRetValue;
     }
 
     @Override
     public final long getLong(final Object k) {
         if (!(k instanceof IdentityKey what)) {
-            return 0;
+            return defRetValue;
         }
         final int pos = IdentityKey.find(key, mask, what);
-        return pos >= 0 ? value[pos] : 0;
+        return pos >= 0 ? value[pos] : defRetValue;
     }
 
     @Override

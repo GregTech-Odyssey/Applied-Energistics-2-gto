@@ -6,7 +6,6 @@ import java.util.Iterator;
 import java.util.function.ObjIntConsumer;
 import java.util.function.ToIntFunction;
 
-import org.apache.commons.lang3.ArrayUtils;
 import org.jetbrains.annotations.NotNull;
 
 import it.unimi.dsi.fastutil.HashCommon;
@@ -40,15 +39,6 @@ public class IdentityKeyIntMap<K extends IdentityKey> extends Reference2IntOpenH
     public IdentityKeyIntMap(Object2IntOpenHashMap<K> map) {
         super(map.size(), DEFAULT_LOAD_FACTOR);
         map.object2IntEntrySet().fastForEach(e -> set(e.getKey(), e.getIntValue()));
-    }
-
-    public final void fastClear() {
-        if (size == 0)
-            return;
-        size = 0;
-        containsNullKey = false;
-        key = (K[]) IdentityKey.EMPTY_IDENTITY_KEY_ARRAY;
-        value = ArrayUtils.EMPTY_INT_ARRAY;
     }
 
     @Override

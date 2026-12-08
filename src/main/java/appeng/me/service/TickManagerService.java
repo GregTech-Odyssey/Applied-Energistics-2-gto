@@ -19,7 +19,6 @@
 package appeng.me.service;
 
 import java.util.LongSummaryStatistics;
-import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.concurrent.TimeUnit;
@@ -52,10 +51,10 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
     private static final int TICK_RATE_SPEED_UP_FACTOR = 2;
     private static final int TICK_RATE_SLOW_DOWN_FACTOR = 1;
 
-    private final Map<IGridNode, TickTracker> alertable = new Reference2ReferenceOpenHashMap<>();
-    private final Map<IGridNode, TickTracker> sleeping = new Reference2ReferenceOpenHashMap<>();
-    private final Map<IGridNode, TickTracker> awake = new Reference2ReferenceOpenHashMap<>();
-    private final Map<Level, PriorityQueue<TickTracker>> upcomingTicks = new Reference2ReferenceOpenHashMap<>();
+    private final Reference2ReferenceOpenHashMap<IGridNode, TickTracker> alertable = new Reference2ReferenceOpenHashMap<>();
+    private final Reference2ReferenceOpenHashMap<IGridNode, TickTracker> sleeping = new Reference2ReferenceOpenHashMap<>();
+    private final Reference2ReferenceOpenHashMap<IGridNode, TickTracker> awake = new Reference2ReferenceOpenHashMap<>();
+    private final Reference2ReferenceOpenHashMap<Level, PriorityQueue<TickTracker>> upcomingTicks = new Reference2ReferenceOpenHashMap<>();
 
     private PriorityQueue<TickTracker> currentlyTickingQueue = null;
 
@@ -257,9 +256,8 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
             return false;
         }
 
-        if (this.sleeping.containsKey(node)) {
-            final TickTracker tt = this.sleeping.get(node);
-            this.sleeping.remove(node);
+        final TickTracker tt = this.sleeping.remove(node);
+        if (tt != null) {
             this.awake.put(node, tt);
             this.updateQueuePosition(node, tt);
 

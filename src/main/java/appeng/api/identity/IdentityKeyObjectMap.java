@@ -6,7 +6,6 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-import org.apache.commons.lang3.ArrayUtils;
 import org.jetbrains.annotations.NotNull;
 
 import it.unimi.dsi.fastutil.HashCommon;
@@ -30,15 +29,6 @@ public class IdentityKeyObjectMap<K extends IdentityKey, V> extends Reference2Ob
     public IdentityKeyObjectMap(Map<K, V> map) {
         super(map.size(), DEFAULT_LOAD_FACTOR);
         map.forEach(this::set);
-    }
-
-    public final void fastClear() {
-        if (size == 0)
-            return;
-        size = 0;
-        containsNullKey = false;
-        key = (K[]) IdentityKey.EMPTY_IDENTITY_KEY_ARRAY;
-        value = (V[]) ArrayUtils.EMPTY_OBJECT_ARRAY;
     }
 
     @Override

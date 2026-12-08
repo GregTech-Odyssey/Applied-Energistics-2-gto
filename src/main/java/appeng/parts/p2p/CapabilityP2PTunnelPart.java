@@ -34,8 +34,11 @@ import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.stacks.KeyVisitor;
 import appeng.api.storage.MEStorage;
+import appeng.api.storage.StorageAccess;
 import appeng.capabilities.Capabilities;
 import appeng.hooks.ticking.TickHandler;
+import appeng.me.storage.NetworkStorage;
+import appeng.util.Platform;
 
 /**
  * Base class for simple capability-based p2p tunnels. Don't forget to set the 3 handlers in the constructor of the
@@ -54,6 +57,10 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
     protected A emptyHandler;
     protected MEStorage inputStorage = new InputMEStorage();
     protected MEStorage outputStorage = new OutputMEStorage();
+    private final LazyOptional<A> inputCapOptional = LazyOptional.of(() -> inputHandler);
+    private final LazyOptional<A> outputCapOptional = LazyOptional.of(() -> outputHandler);
+    private final LazyOptional<MEStorage> inputStorageOptional = LazyOptional.of(() -> inputStorage);
+    private final LazyOptional<MEStorage> outputStorageOptional = LazyOptional.of(() -> outputStorage);
 
     public CapabilityP2PTunnelPart(IPartItem<?> partItem, Capability<A> capability) {
         super(partItem);
@@ -67,17 +74,10 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
     public final <T> LazyOptional<T> getCapability(Capability<T> capabilityClass) {
         if (capabilityClass == capability) {
-            if (isOutput()) {
-                return LazyOptional.of(() -> outputHandler).cast();
-            } else {
-                return LazyOptional.of(() -> inputHandler).cast();
-            }
+            return (isOutput() ? outputCapOptional : inputCapOptional).cast();
         }
         if (capabilityClass == Capabilities.STORAGE && getKeyType() != null) {
-            var storage = isOutput() ? outputStorage : inputStorage;
-            if (storage != null) {
-                return LazyOptional.of(() -> storage).cast();
-            }
+            return (isOutput() ? outputStorageOptional : inputStorageOptional).cast();
         }
         return LazyOptional.empty();
     }
@@ -101,7 +101,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
         KeyVisitor typed = (key, amount) -> key.getType() == type && visitor.visit(key, amount);
         for (var tunnel : tunnels) {
             try (var capabilityGuard = ((P) tunnel).getAdjacentCapability()) {
-                var storage = capabilityGuard.getStorage();
+                var storage = capabilityGuard.getStorage(StorageAccess.EXTRACT);
                 if (storage != null && storage.forEachKey(typed)) {
                     return true;
                 }
@@ -147,11 +147,14 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
             } else if (accessDepth == 1) {
                 if (isActive()) {
                     var self = getBlockEntity();
-                    var te = self.getLevel().getBlockEntity(getFacingPos());
-
-                    if (te != null) {
-                        return te.getCapability(capability, getSide().getOpposite())
-                                .orElse(emptyHandler);
+                    var level = self != null ? self.getLevel() : null;
+                    var facingPos = getFacingPos();
+                    if (level != null && Platform.areBlockEntitiesTicking(level, facingPos)) {
+                        var te = level.getBlockEntity(facingPos);
+                        if (te != null) {
+                            return te.getCapability(capability, getSide().getOpposite())
+                                    .orElse(emptyHandler);
+                        }
                     }
                 }
 
@@ -165,21 +168,30 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
         @Nullable
         public MEStorage getStorage() {
+            return getStorage(StorageAccess.INSERT);
+        }
+
+        @Nullable
+        public MEStorage getStorage(StorageAccess access) {
             if (accessDepth == 0) {
                 throw new IllegalStateException("get was called after closing the wrapper");
             } else if (accessDepth == 1) {
                 if (isActive()) {
                     var self = getBlockEntity();
-                    var te = self.getLevel().getBlockEntity(getFacingPos());
-
-                    if (te != null) {
-                        var side = getSide().getOpposite();
-                        var storage = te.getCapability(Capabilities.STORAGE, side).orElse(null);
-                        if (storage != null) {
-                            return storage;
+                    var level = self != null ? self.getLevel() : null;
+                    var facingPos = getFacingPos();
+                    if (level != null && Platform.areBlockEntitiesTicking(level, facingPos)) {
+                        var te = level.getBlockEntity(facingPos);
+                        if (te != null) {
+                            var side = getSide().getOpposite();
+                            var storage = te.getCapability(Capabilities.STORAGE, side).orElse(null);
+                            if (storage != null
+                                    && !(access == StorageAccess.EXTRACT && storage instanceof NetworkStorage)) {
+                                return storage;
+                            }
+                            var handler = te.getCapability(capability, side).orElse(null);
+                            return handler == null ? null : wrapHandler(handler);
                         }
-                        var handler = te.getCapability(capability, side).orElse(null);
-                        return handler == null ? null : wrapHandler(handler);
                     }
                 }
 
@@ -305,6 +317,9 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
         @Override
         public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
+            if (isOutput()) {
+                return 0;
+            }
             long total = 0;
             var outputs = CapabilityP2PTunnelPart.this.getOutputs();
             final int outputTunnels = outputs.size();
@@ -322,7 +337,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                     break;
                 }
                 try (CapabilityGuard capabilityGuard = target.getAdjacentCapability()) {
-                    final var output = capabilityGuard.getStorage();
+                    final var output = capabilityGuard.getStorage(StorageAccess.INSERT);
                     if (output == null) {
                         overflow = toSend;
                         continue;
@@ -334,13 +349,16 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
             }
             if (mode == Actionable.MODULATE) {
                 nextOutput = (startingOutput + extraAmount) % outputTunnels;
+                if (total > 0) {
+                    deductTransportCost(total, getKeyType());
+                }
             }
             return total;
         }
 
         @Override
         public Component getDescription() {
-            return Component.empty();
+            return getPartItem().asItem().getDescription();
         }
     }
 
@@ -371,6 +389,9 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
         @Override
         public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
+            if (!isOutput()) {
+                return 0;
+            }
             long total = 0;
             var inputs = inputTunnels();
             final int inputTunnels = inputs.length;
@@ -382,7 +403,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
             for (var tunnel : inputs) {
                 var target = (P) tunnel;
                 try (CapabilityGuard capabilityGuard = target.getAdjacentCapability()) {
-                    final var input = capabilityGuard.getStorage();
+                    final var input = capabilityGuard.getStorage(StorageAccess.EXTRACT);
                     if (input == null) {
                         overflow += amountPerOutput;
                         continue;
@@ -393,17 +414,25 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                     total += received;
                 }
             }
+            if (mode == Actionable.MODULATE && total > 0) {
+                deductTransportCost(total, getKeyType());
+                if (this.cache != null) {
+                    this.cache.invalidateCache();
+                }
+            }
             return total;
         }
 
         @Override
         public void getAvailableStacks(KeyCounter out) {
-            addAdjacentStacks(inputTunnels(), out);
+            if (isOutput()) {
+                addAdjacentStacks(inputTunnels(), out);
+            }
         }
 
         @Override
         public boolean forEachKey(KeyVisitor visitor) {
-            return forEachAdjacentKey(inputTunnels(), visitor);
+            return isOutput() && forEachAdjacentKey(inputTunnels(), visitor);
         }
 
         @Override
@@ -417,7 +446,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
         @Override
         public Component getDescription() {
-            return null;
+            return getPartItem().asItem().getDescription();
         }
     }
 }

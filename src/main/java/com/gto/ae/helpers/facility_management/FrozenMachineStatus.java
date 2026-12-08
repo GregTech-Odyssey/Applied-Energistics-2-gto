@@ -44,7 +44,15 @@ public final class FrozenMachineStatus implements IStatusTracked {
         this.facilityUid = facilityUid;
         this.terminalGroup = group;
         this.directionalGlobalPos = directionalGlobalPos;
-        this.machineConfiguration = machineConfiguration;
+        if (machineConfiguration == null || machineConfiguration.isEmpty()) {
+            this.machineConfiguration = appeng.api.stacks.AEKeyLongMap.EMPTY;
+        } else if (machineConfiguration instanceof appeng.api.stacks.AEKeyLongMap<?> aeMap) {
+            this.machineConfiguration = ((appeng.api.stacks.AEKeyLongMap<AEKey>) aeMap).clone();
+        } else {
+            var copy = new appeng.api.stacks.AEKeyLongMap<AEKey>(machineConfiguration.size());
+            copy.putAll(machineConfiguration);
+            this.machineConfiguration = copy;
+        }
     }
 
     /// used by client to update the status of an existing machine.
@@ -69,15 +77,24 @@ public final class FrozenMachineStatus implements IStatusTracked {
     }
 
     public boolean serverEquals(IStatusTracked other) {
-        var lastRefresh = other.getThroughputCounter().getLastRefreshTime() == this.lastRefreshTime;
-        var otherConfig = other.getConfiguredSetting().keySet();
-        var thisConfig = this.getConfiguredSetting().keySet();
-        return this.status == other.getStatus()
-                && this.relatedJobsCount == other.getRequestedJobs().size()
-                && lastRefresh
-                && Objects.equals(this.terminalGroup, other.getTerminalGroup())
-                && Objects.equals(otherConfig, thisConfig);
-
+        if (this.status != other.getStatus()
+                || this.relatedJobsCount != other.getRequestedJobs().size()
+                || other.getThroughputCounter().getLastRefreshTime() != this.lastRefreshTime
+                || !Objects.equals(this.terminalGroup, other.getTerminalGroup())) {
+            return false;
+        }
+        var otherConfig = other.getConfiguredSetting();
+        var thisConfig = this.getConfiguredSetting();
+        if (otherConfig.size() != thisConfig.size()) {
+            return false;
+        }
+        for (var entry : thisConfig.reference2LongEntrySet()) {
+            var key = entry.getKey();
+            if (!otherConfig.containsKey(key) || otherConfig.getLong(key) != entry.getLongValue()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

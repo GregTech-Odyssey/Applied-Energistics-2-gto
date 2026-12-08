@@ -365,7 +365,9 @@ public class InterfaceLogic
     public long insertCraftedItems(ICraftingLink link, AEKey what, long amount, Actionable mode) {
         int slot = this.craftingTracker.getSlot(link);
         long inserted = storage.insert(slot, what, amount, mode);
-        throughputCounter.add(what, inserted);
+        if (mode == Actionable.MODULATE && inserted > 0) {
+            throughputCounter.add(what, inserted);
+        }
         return inserted;
     }
 
@@ -631,7 +633,9 @@ public class InterfaceLogic
             }
 
             var inserted = super.insert(what, amount, mode, source);
-            throughputCounter.add(what, inserted);
+            if (mode == Actionable.MODULATE && inserted > 0) {
+                throughputCounter.add(what, inserted);
+            }
             return inserted;
         }
 
@@ -646,7 +650,9 @@ public class InterfaceLogic
             }
 
             var extracted = super.extract(what, amount, mode, source);
-            throughputCounter.remove(what, extracted);
+            if (mode == Actionable.MODULATE && extracted > 0) {
+                throughputCounter.remove(what, extracted);
+            }
             return extracted;
         }
 

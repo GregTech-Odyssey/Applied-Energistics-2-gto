@@ -76,7 +76,12 @@ public class MolecularAssemblerMenu extends UpgradeableMenu<MolecularAssemblerBl
                 new RestrictedInputSlot(RestrictedInputSlot.PlacableItemType.MOLECULAR_ASSEMBLER_PATTERN, mac, 10),
                 SlotSemantics.ENCODED_PATTERN);
 
-        this.addSlot(new OutputSlot(mac, 9, null), SlotSemantics.MACHINE_OUTPUT);
+        this.addSlot(new OutputSlot(mac, 9, null) {
+            @Override
+            public boolean mayPickup(net.minecraft.world.entity.player.Player player) {
+                return !appeng.api.stacks.GenericStack.isWrapped(getItem()) && super.mayPickup(player);
+            }
+        }, SlotSemantics.MACHINE_OUTPUT);
     }
 
     @Override

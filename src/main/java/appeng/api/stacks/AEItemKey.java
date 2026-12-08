@@ -35,7 +35,7 @@ public final class AEItemKey extends AEKey {
 
     // cache
     @Nullable
-    private ItemStack readOnlyStack;
+    private volatile ItemStack readOnlyStack;
     private int maxStackSize;
     private int fuzzySearchValue = -1;
     private int fuzzySearchMaxValue = -1;
@@ -166,7 +166,7 @@ public final class AEItemKey extends AEKey {
                 return aeItem.ae2$getAEKey();
             }
             var cache = aeItem.ae2$getTagAEKeyCache();
-            return cache.getCache(extraTag, cache.createFunction());
+            return cache.getCache(extraTag, cache.createFunction(), IdentityTag.COPY);
         } catch (Exception e) {
             AELog.debug("Tried to load an invalid item key from NBT: %s", tag, e);
             return null;
@@ -197,7 +197,7 @@ public final class AEItemKey extends AEKey {
     public int getFuzzySearchValue() {
         int ret = fuzzySearchValue;
         if (ret == -1) {
-            fuzzySearchValue = ret = getReadOnlyStack().getDamageValue() + 1;
+            fuzzySearchValue = ret = Math.max(0, getReadOnlyStack().getDamageValue());
         }
         return ret;
     }
@@ -209,7 +209,7 @@ public final class AEItemKey extends AEKey {
     public int getFuzzySearchMaxValue() {
         int ret = fuzzySearchMaxValue;
         if (ret == -1) {
-            fuzzySearchMaxValue = ret = getReadOnlyStack().getMaxDamage() + 1;
+            fuzzySearchMaxValue = ret = Math.max(0, getReadOnlyStack().getMaxDamage());
         }
         return ret;
     }

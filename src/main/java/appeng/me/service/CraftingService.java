@@ -20,8 +20,8 @@ package appeng.me.service;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -107,11 +107,11 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
                 });
     }
 
-    public final Set<CraftingCPUCluster> craftingCPUClusters = new ReferenceOpenHashSet<>();
-    private final Map<IGridNode, StackWatcher<ICraftingWatcherNode>> craftingWatchers = new Reference2ObjectOpenHashMap<>();
+    public final ReferenceOpenHashSet<CraftingCPUCluster> craftingCPUClusters = new ReferenceOpenHashSet<>();
+    private final Reference2ObjectOpenHashMap<IGridNode, StackWatcher<ICraftingWatcherNode>> craftingWatchers = new Reference2ObjectOpenHashMap<>();
     private final IGrid grid;
     private final NetworkCraftingProviders craftingProviders = new NetworkCraftingProviders();
-    private final Map<UUID, CraftingLinkNexus> craftingLinks = new O2OOpenCacheHashMap<>();
+    private final O2OOpenCacheHashMap<UUID, CraftingLinkNexus> craftingLinks = new O2OOpenCacheHashMap<>();
     private final Multimap<AEKey, StackWatcher<ICraftingWatcherNode>> interests = Multimaps
             .newSetMultimap(new AEKeyObjectMap<>(), ReferenceOpenHashSet::new);
     private final InterestManager<StackWatcher<ICraftingWatcherNode>> interestManager = new InterestManager<>(
@@ -134,8 +134,6 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
 
     @Override
     public void onServerEndTick(MinecraftServer server) {
-        if (!TickHandler.instance().playerJoined)
-            return;
         if (this.updateList) {
             this.updateList = false;
             this.updateCPUClusters();
@@ -156,8 +154,8 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
         if (latestChange != lastProcessedCraftingLogicChangeTick) {
             lastProcessedCraftingLogicChangeTick = latestChange;
 
-            Set<AEKey> previouslyCrafting = currentlyCrafting.isEmpty() ? Set.of()
-                    : new AEKeySet<>(currentlyCrafting);
+            Set<AEKey> previouslyCrafting = currentlyCrafting.isEmpty() ? Collections.emptySet()
+                    : currentlyCrafting.clone();
             this.currentlyCrafting.clear();
 
             for (var cpu : this.craftingCPUClusters) {
@@ -188,8 +186,8 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
             // If everything is empty, there's nothing to do
             if (!currentlyCraftable.isEmpty() || !craftingProviders.getCraftableKeys().isEmpty()
                     || !craftingProviders.getEmittableKeys().isEmpty()) {
-                Set<AEKey> previouslyCraftable = currentlyCraftable.isEmpty() ? Set.of()
-                        : new AEKeySet<>(currentlyCraftable);
+                Set<AEKey> previouslyCraftable = currentlyCraftable.isEmpty() ? Collections.emptySet()
+                        : currentlyCraftable.clone();
                 this.currentlyCraftable.clear();
                 currentlyCraftable.addAll(craftingProviders.getCraftableKeys());
                 currentlyCraftable.addAll(craftingProviders.getEmittableKeys());

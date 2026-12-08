@@ -109,6 +109,8 @@ public class StorageBusPart extends UpgradeablePart
      */
     private final StorageBusInventory handler = new StorageBusInventory(this);
     @Nullable
+    private Object mountedIdentity;
+    @Nullable
     private Component handlerDescription;
     @Nullable
     private ExternalStorageLookup lookup;
@@ -403,7 +405,8 @@ public class StorageBusPart extends UpgradeablePart
         }
 
         if (wasRegistered != this.hasRegisteredCellToNetwork()
-                || wasNetworkLink != (this.handler.getDelegate() instanceof NetworkStorage)) {
+                || wasNetworkLink != (this.handler.getDelegate() instanceof NetworkStorage)
+                || this.mountedIdentity != this.handler.getResourceIdentity()) {
             if (retargeting) {
                 remountPending = true;
                 invalidateOnExternalStorageChange();
@@ -463,7 +466,10 @@ public class StorageBusPart extends UpgradeablePart
     @Override
     public void mountInventories(IStorageMounts mounts) {
         if (this.hasRegisteredCellToNetwork()) {
+            this.mountedIdentity = this.handler.getResourceIdentity();
             mounts.mount(this.handler, priority);
+        } else {
+            this.mountedIdentity = null;
         }
     }
 

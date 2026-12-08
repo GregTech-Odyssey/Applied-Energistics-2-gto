@@ -365,13 +365,18 @@ public class MolecularAssemblerBlockEntity extends AENetworkInvBlockEntity
                     }
                 }
 
+                var savedTag = myPattern.getTag();
                 // Reset myPattern, so it will accept another job once this one finishes
                 this.myPattern = ItemStack.EMPTY;
 
-                // If the plan is still null, reset back to non-forced mode
+                // If the plan is still null, reset back to non-forced mode and eject any stale grid items
                 if (myPlan == null) {
-                    AELog.warn("Unable to restore auto-crafting pattern after load: %s", myPattern.getTag());
+                    AELog.warn("Unable to restore auto-crafting pattern after load: %s", savedTag);
                     this.forcePlan = false;
+                    if (!this.gridInv.isEmpty()) {
+                        this.ejectHeldItems();
+                    }
+                    this.updateSleepiness();
                 }
             }
 
@@ -399,7 +404,11 @@ public class MolecularAssemblerBlockEntity extends AENetworkInvBlockEntity
             this.forcePlan = false;
             this.myPlan = null;
             this.myPattern = ItemStack.EMPTY;
-            this.pushDirection = null;
+            if (!this.gridInv.isEmpty()) {
+                this.ejectHeldItems();
+            } else {
+                this.pushDirection = null;
+            }
         }
 
         this.updateSleepiness();
@@ -716,7 +725,7 @@ public class MolecularAssemblerBlockEntity extends AENetworkInvBlockEntity
 
         @Override
         public boolean allowExtract(InternalInventory inv, int slot, int amount) {
-            return slot == 9;
+            return slot == 9 && !GenericStack.isWrapped(inv.getStackInSlot(slot));
         }
 
         @Override
