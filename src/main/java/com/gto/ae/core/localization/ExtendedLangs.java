@@ -220,7 +220,28 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     CraftingTreeMachineWorking("运行中（%s%%）", "Working (%s%%)"),
     CraftingTreeMachineIdle("空闲", "Idle"),
     CraftingTreeMachineProblem("异常 / 等待", "Problem / Waiting"),
-    CraftingTreeCollapseHint("双击或中键折叠/展开子树", "Double/middle-click to fold/unfold subtree");
+    CraftingTreeCollapseHint("双击或中键折叠/展开子树", "Double/middle-click to fold/unfold subtree"),
+    CraftingTreeBtnHideAvail("仅缺料", "Missing"),
+    CraftingTreeBtnExpandAll("全展", "Unfold"),
+    CraftingTreeBtnScreenshot("截图", "PNG"),
+    CraftingTreeOpCraft("合成", "Craft"),
+    CraftingTreeOpStored("库存", "Stored"),
+    CraftingTreeOpEmitter("发信器", "Emitter"),
+    CraftingTreeOpMissing("缺料", "Missing"),
+    CraftingTreeBadgeStored("存", "S"),
+    CraftingTreeBadgeEmitter("信", "E"),
+    CraftingTreeConfirmEmpty("正在生成合成树预览...", "Building crafting tree preview..."),
+    CraftingTreeConfirmControlsHint("[G] 切换 · 单击折叠 · 拖动平移 · 滚轮缩放 · [F] 全屏",
+            "[G] Toggle · Click fold · Drag pan · Scroll zoom · [F] Full"),
+    CraftingTreeTipRequest("需求数量：%s", "Requested: %s"),
+    CraftingTreeTipCraft("样板合成：%s 次", "Craft via pattern: %s×"),
+    CraftingTreeTipStored("从库存提取：%s", "Extract from storage: %s"),
+    CraftingTreeTipEmitter("发信器产出：%s", "Level emitter: %s"),
+    CraftingTreeTipMissing("缺失材料：%s", "Missing: %s"),
+    CraftingTreeTipMissingDirect("该材料直接缺失", "Directly missing"),
+    CraftingTreeTipBlocked("下游存在缺失材料", "Blocked by missing descendant"),
+    CraftingTreeTipSharedRef("共享子步骤（完整依赖已在首次出现处展开）", "Shared step (expanded at first occurrence)"),
+    CraftingTreeConfirmCollapseHint("单击节点折叠/展开子树", "Click node to fold/unfold subtree");
 
     private final String enText;
     private final String cnText;

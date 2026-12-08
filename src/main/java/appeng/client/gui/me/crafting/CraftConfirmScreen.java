@@ -40,12 +40,14 @@ import dev.emi.emi.screen.EmiScreenManager;
 
 import appeng.api.stacks.GenericStack;
 import appeng.client.gui.AEBaseScreen;
+import appeng.client.gui.Icon;
 import appeng.client.gui.StackWithBounds;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.IconButton;
 import appeng.client.gui.widgets.Scrollbar;
+import appeng.client.gui.widgets.ToggleButton;
 import appeng.core.AEConfig;
 import appeng.core.localization.GuiText;
 import appeng.integration.modules.emi.EmiStackHelper;
@@ -55,7 +57,9 @@ import appeng.menu.me.crafting.CraftingPlanSummary;
 import appeng.menu.me.crafting.CraftingPlanSummaryEntry;
 
 import com.gto.ae.client.gui.IconsExtended;
+import com.gto.ae.client.gui.crafting.CraftConfirmTreeRenderer;
 import com.gto.ae.core.localization.ExtendedLangs;
+import com.gto.ae.crafting.tree.CraftConfirmTreeSnapshot;
 
 /**
  * This screen shows the computed crafting plan and allows the player to select a CPU on which it should be scheduled
@@ -64,6 +68,9 @@ import com.gto.ae.core.localization.ExtendedLangs;
 public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implements IStackInteractionScreen {
 
     private final CraftConfirmTableRenderer table;
+    private final CraftConfirmTreeRenderer treeRenderer;
+    private final ToggleButton treeModeButton;
+    private boolean treeMode;
 
     private final Button start;
     private final Button startWithFollow;
@@ -84,6 +91,7 @@ public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implement
             ScreenStyle style) {
         super(menu, playerInventory, title, style);
         this.table = new CraftConfirmTableRenderer(this, 9, 19);
+        this.treeRenderer = new CraftConfirmTreeRenderer(this, 9, 19, Math.max(120, this.imageWidth - 18), 5 * 23);
         byteFormat.setMaximumFractionDigits(1);
         byteFormat.setRoundingMode(RoundingMode.DOWN);
 
@@ -103,6 +111,7 @@ public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implement
         this.searchField.setMaxLength(100);
         this.searchField.setResponder(term -> {
             materialSearch.setSearchTerm(term);
+            treeRenderer.setSearchTerm(term);
             scrollbar.setCurrentScroll(0);
         });
 
@@ -117,6 +126,18 @@ public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implement
         this.selectCPU.active = false;
 
         widgets.addButton("cancel", GuiText.Cancel.text(), menu::goBack);
+
+        this.treeModeButton = new ToggleButton(
+                Icon.VIEW_MODE_CRAFTING,
+                Icon.VIEW_MODE_ALL,
+                this::setTreeMode);
+        this.treeModeButton.setTooltipOn(List.of(
+                ExtendedLangs.CraftingGridMode.text(),
+                ExtendedLangs.CraftingGridModeHint.text()));
+        this.treeModeButton.setTooltipOff(List.of(
+                ExtendedLangs.CraftingTreeMode.text(),
+                ExtendedLangs.CraftingTreeModeHint.text()));
+        addToLeftToolbar(this.treeModeButton);
 
         gto$addMissing = addToLeftToolbar(IconButton.simple(IconsExtended.MANUAL_PIN, this::gto$addMissing));
         gto$addMissing.setMessage(ExtendedLangs.CraftAddMissingToEmi.text().append("\n")
@@ -183,7 +204,23 @@ public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implement
         setTextContent("cpu_status", cpuDetails);
 
         final int size = plan != null ? materialSearch.filter(plan.getEntries()).size() : 0;
+        scrollbar.setVisible(!treeMode);
         scrollbar.setRange(0, this.table.getScrollableRows(size), 1);
+        this.treeModeButton.setState(this.treeMode);
+    }
+
+    private void setTreeMode(boolean active) {
+        this.treeMode = active;
+        if (!active) {
+            this.treeRenderer.setExpanded(false);
+        }
+        this.treeModeButton.setState(active);
+        this.scrollbar.setVisible(!active);
+        this.menu.setTreeViewActive(active);
+    }
+
+    public void postConfirmTree(CraftConfirmTreeSnapshot snapshot) {
+        this.treeRenderer.applySnapshot(snapshot);
     }
 
     private Component getNextCpuButtonLabel() {
@@ -202,21 +239,52 @@ public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implement
     }
 
     @Override
+    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float btn) {
+        boolean expandedTree = treeMode && this.treeRenderer.isExpanded();
+        super.render(guiGraphics, expandedTree ? -1000 : mouseX, expandedTree ? -1000 : mouseY, btn);
+
+        if (expandedTree) {
+            this.treeRenderer.render(guiGraphics, mouseX, mouseY, true);
+            var lines = this.treeRenderer.getTooltip(mouseX, mouseY);
+            if (lines != null && !lines.isEmpty()) {
+                drawTooltipWithHeader(guiGraphics, mouseX, mouseY, lines);
+            }
+        }
+    }
+
+    @Override
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX,
             int mouseY) {
-
+        if (treeMode && !this.treeRenderer.isExpanded()) {
+            this.treeRenderer.render(guiGraphics, mouseX, mouseY, false);
+            return;
+        }
         CraftingPlanSummary plan = menu.getPlan();
-        if (plan != null) {
+        if (!treeMode && plan != null) {
             this.table.render(guiGraphics, mouseX, mouseY, materialSearch.filter(plan.getEntries()),
                     scrollbar.getCurrentScroll());
         }
+    }
 
+    @Override
+    protected void renderTooltip(GuiGraphics guiGraphics, int x, int y) {
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            return;
+        }
+        if (treeMode) {
+            var lines = this.treeRenderer.getTooltip(x, y);
+            if (lines != null && !lines.isEmpty()) {
+                drawTooltipWithHeader(guiGraphics, x, y, lines);
+                return;
+            }
+        }
+        super.renderTooltip(guiGraphics, x, y);
     }
 
     @org.jetbrains.annotations.Nullable
     @Override
     public StackWithBounds getStackUnderMouse(double mouseX, double mouseY) {
-        var hovered = table.getHoveredStack();
+        var hovered = treeMode ? treeRenderer.getHoveredStack() : table.getHoveredStack();
         if (hovered != null) {
             return hovered;
         }
@@ -227,19 +295,80 @@ public class CraftConfirmScreen extends AEBaseScreen<CraftConfirmMenu> implement
     public List<Rect2i> getExclusionZones() {
         var zones = super.getExclusionZones();
         zones.add(searchField.getTooltipArea());
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            zones.add(this.treeRenderer.getExpandedViewportRect());
+        }
         return zones;
     }
 
     // Allow players to confirm a craft via the enter key
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int p_keyPressed_3_) {
-        if (!searchField.isFocused() && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
-            if (this.start.active) {
-                getMenu().startJob(startWithFollow.isFocused());
-            }
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (treeMode && this.treeRenderer.isExpanded() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            this.treeRenderer.setExpanded(false);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, p_keyPressed_3_);
+        if (treeMode && searchField.isFocused()
+                && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+            if (this.treeRenderer.jumpToSearchMatch(!hasShiftDown())) {
+                return true;
+            }
+        }
+        if (!searchField.isFocused()) {
+            if (keyCode == GLFW.GLFW_KEY_G) {
+                setTreeMode(!treeMode);
+                return true;
+            }
+            if (treeMode && keyCode == GLFW.GLFW_KEY_F) {
+                this.treeRenderer.setExpanded(!this.treeRenderer.isExpanded());
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                if (this.start.active) {
+                    getMenu().startJob(startWithFollow.isFocused());
+                }
+                return true;
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseClicked(double xCoord, double yCoord, int btn) {
+        if (treeMode && this.treeRenderer.mouseClicked(xCoord, yCoord, btn)) {
+            this.searchField.setFocused(false);
+            this.setFocused(null);
+            return true;
+        }
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            this.treeRenderer.setExpanded(false);
+            return true;
+        }
+        return super.mouseClicked(xCoord, yCoord, btn);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (treeMode && (this.treeRenderer.mouseReleased(mouseX, mouseY, button) || this.treeRenderer.isExpanded())) {
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (treeMode && (this.treeRenderer.mouseDragged(mouseX, mouseY, button) || this.treeRenderer.isExpanded())) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double wheelDelta) {
+        if (treeMode && (this.treeRenderer.mouseScrolled(x, y, wheelDelta) || this.treeRenderer.isExpanded())) {
+            return true;
+        }
+        return super.mouseScrolled(x, y, wheelDelta);
     }
 
     @Override

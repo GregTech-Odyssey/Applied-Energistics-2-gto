@@ -23,12 +23,7 @@ import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.GlobalPos;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -102,6 +97,12 @@ public class CraftingCPUMenu extends AEBaseMenu {
     private long[] scratchTreeSubmitted = new long[0];
     private final AEKeyLongMap<AEKey> lastTreeWaiting = new AEKeyLongMap<>();
     private final AEKeyLongMap<AEKey> scratchTreeWaiting = new AEKeyLongMap<>();
+    private final IntArrayList scratchChangedIds = new IntArrayList();
+    private final LongArrayList scratchChangedRem = new LongArrayList();
+    private final LongArrayList scratchChangedSub = new LongArrayList();
+    private final IntArrayList scratchMachineNodeIds = new IntArrayList();
+    private final ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>> scratchMachineUpdates = new ObjectArrayList<>();
+    private final ObjectArrayList<CraftingTreeSnapshot.WaitingEntry> scratchWaitingUpdates = new ObjectArrayList<>();
 
     @GuiSync(0)
     public CpuSelectionMode schedulingMode = CpuSelectionMode.ANY;
@@ -128,7 +129,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
 
         registerClientAction(ACTION_CANCEL_CRAFTING, this::cancelCrafting);
         registerClientAction(ACTION_SET_TREE_VIEW, Boolean.class, this::setTreeViewActive);
-        registerClientAction(ACTION_HIGHLIGHT_TREE_TARGET, String.class, this::handleHighlightTreeTarget);
+        registerClientAction(ACTION_HIGHLIGHT_TREE_TARGET, Long.class, this::handleHighlightTreeTarget);
     }
 
     protected void setCPU(ICraftingCPU c) {
@@ -177,37 +178,38 @@ public class CraftingCPUMenu extends AEBaseMenu {
         }
     }
 
-    public void highlightTreeTarget(GlobalPos pos) {
-        var encoded = pos.dimension().location().toString() + "|" + pos.pos().asLong();
+    public void highlightTreeTarget(int nodeId, int chipIndex) {
+        long packed = ((long) nodeId << 32) | (chipIndex & 0xFFFFFFFFL);
         if (isClientSide()) {
-            sendClientAction(ACTION_HIGHLIGHT_TREE_TARGET, encoded);
+            sendClientAction(ACTION_HIGHLIGHT_TREE_TARGET, packed);
             return;
         }
-        handleHighlightTreeTarget(encoded);
+        handleHighlightTreeTarget(packed);
     }
 
-    private void handleHighlightTreeTarget(String encoded) {
+    private void handleHighlightTreeTarget(long packed) {
         if (this.cpu == null || !(getPlayer() instanceof ServerPlayer serverPlayer)) {
             return;
         }
-        int sep = encoded.indexOf('|');
-        if (sep <= 0 || sep >= encoded.length() - 1) {
+        int nodeId = (int) (packed >>> 32);
+        int chipIndex = (int) packed;
+        if (nodeId < 0 || nodeId >= this.lastTreeMachines.length) {
             return;
         }
-        var dimId = ResourceLocation.tryParse(encoded.substring(0, sep));
-        if (dimId == null) {
-            return;
-        }
-        long posLong;
-        try {
-            posLong = Long.parseLong(encoded.substring(sep + 1));
-        } catch (NumberFormatException ignored) {
+        var machines = this.lastTreeMachines[nodeId];
+        if (machines == null || machines.isEmpty()) {
             return;
         }
         var provider = this.cpu.craftingLogic.getCraftingTreeProvider();
-        if (provider != null) {
-            provider.highlightPosition(serverPlayer,
-                    GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimId), BlockPos.of(posLong)));
+        if (provider == null) {
+            return;
+        }
+        if (chipIndex < 0) {
+            for (int i = 0, n = machines.size(); i < n; i++) {
+                provider.highlightPosition(serverPlayer, machines.get(i).pos());
+            }
+        } else if (chipIndex < machines.size()) {
+            provider.highlightPosition(serverPlayer, machines.get(chipIndex).pos());
         }
     }
 
@@ -360,12 +362,18 @@ public class CraftingCPUMenu extends AEBaseMenu {
             return;
         }
 
-        var changedIds = new IntArrayList();
-        var changedRem = new LongArrayList();
-        var changedSub = new LongArrayList();
-        var machineNodeIds = new IntArrayList();
-        var machineUpdates = new ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>>();
-        var waitingUpdates = new ObjectArrayList<CraftingTreeSnapshot.WaitingEntry>();
+        var changedIds = this.scratchChangedIds;
+        var changedRem = this.scratchChangedRem;
+        var changedSub = this.scratchChangedSub;
+        var machineNodeIds = this.scratchMachineNodeIds;
+        var machineUpdates = this.scratchMachineUpdates;
+        var waitingUpdates = this.scratchWaitingUpdates;
+        changedIds.clear();
+        changedRem.clear();
+        changedSub.clear();
+        machineNodeIds.clear();
+        machineUpdates.clear();
+        waitingUpdates.clear();
 
         if (doVersionSync) {
             if (this.scratchTreeRemaining.length < nodeCount) {
@@ -396,20 +404,26 @@ public class CraftingCPUMenu extends AEBaseMenu {
             this.scratchTreeWaiting.clear();
             provider.forEachWaiting(this.scratchTreeWaiting::set);
 
-            this.scratchTreeWaiting.fastForEach((key, amount) -> {
-                if (this.lastTreeWaiting.getAmount(key) != amount) {
-                    waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(key, amount));
+            for (var it = this.scratchTreeWaiting.reference2LongEntrySet().fastIterator(); it.hasNext();) {
+                var e = it.next();
+                long amount = e.getLongValue();
+                if (this.lastTreeWaiting.getAmount(e.getKey()) != amount) {
+                    waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(e.getKey(), amount));
                 }
-            });
-            this.lastTreeWaiting.fastForEach((key, oldAmount) -> {
-                if (oldAmount > 0 && this.scratchTreeWaiting.getAmount(key) <= 0) {
-                    waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(key, 0));
+            }
+            for (var it = this.lastTreeWaiting.reference2LongEntrySet().fastIterator(); it.hasNext();) {
+                var e = it.next();
+                if (e.getLongValue() > 0 && this.scratchTreeWaiting.getAmount(e.getKey()) <= 0) {
+                    waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(e.getKey(), 0));
                 }
-            });
+            }
 
             if (!waitingUpdates.isEmpty()) {
                 this.lastTreeWaiting.clear();
-                this.scratchTreeWaiting.fastForEach(this.lastTreeWaiting::set);
+                for (var it = this.scratchTreeWaiting.reference2LongEntrySet().fastIterator(); it.hasNext();) {
+                    var e = it.next();
+                    this.lastTreeWaiting.set(e.getKey(), e.getLongValue());
+                }
             }
         }
 

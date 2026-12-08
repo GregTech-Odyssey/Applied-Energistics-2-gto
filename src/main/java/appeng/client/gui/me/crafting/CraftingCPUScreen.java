@@ -277,9 +277,10 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float btn) {
         this.cancel.active = !getVisualEntries().isEmpty();
 
-        super.render(guiGraphics, mouseX, mouseY, btn);
+        boolean expandedTree = treeMode && this.treeRenderer.isExpanded();
+        super.render(guiGraphics, expandedTree ? -1000 : mouseX, expandedTree ? -1000 : mouseY, btn);
 
-        if (treeMode && this.treeRenderer.isExpanded()) {
+        if (expandedTree) {
             this.treeRenderer.render(guiGraphics, mouseX, mouseY, true);
             var lines = this.treeRenderer.getTooltip(mouseX, mouseY);
             if (lines != null && !lines.isEmpty()) {
@@ -323,7 +324,7 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         }
         if (treeMode && searchField.isFocused()
                 && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
-            if (this.treeRenderer.jumpToNextSearchMatch()) {
+            if (this.treeRenderer.jumpToSearchMatch(!hasShiftDown())) {
                 return true;
             }
         }
@@ -356,7 +357,7 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (treeMode && this.treeRenderer.mouseReleased(mouseX, mouseY, button)) {
+        if (treeMode && (this.treeRenderer.mouseReleased(mouseX, mouseY, button) || this.treeRenderer.isExpanded())) {
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
@@ -364,7 +365,7 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (treeMode && this.treeRenderer.mouseDragged(mouseX, mouseY, button)) {
+        if (treeMode && (this.treeRenderer.mouseDragged(mouseX, mouseY, button) || this.treeRenderer.isExpanded())) {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -372,7 +373,7 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
     @Override
     public boolean mouseScrolled(double x, double y, double wheelDelta) {
-        if (treeMode && this.treeRenderer.mouseScrolled(x, y, wheelDelta)) {
+        if (treeMode && (this.treeRenderer.mouseScrolled(x, y, wheelDelta) || this.treeRenderer.isExpanded())) {
             return true;
         }
         return super.mouseScrolled(x, y, wheelDelta);
@@ -400,6 +401,9 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
     public List<Rect2i> getExclusionZones() {
         var zones = super.getExclusionZones();
         zones.add(searchField.getTooltipArea());
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            zones.add(this.treeRenderer.getExpandedViewportRect());
+        }
         return zones;
     }
 

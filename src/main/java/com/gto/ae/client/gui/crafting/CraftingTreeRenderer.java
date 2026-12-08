@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -14,7 +13,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -75,8 +73,13 @@ public final class CraftingTreeRenderer {
     private static final int CHIP_PROGRESS_WORKING = 0x554CC37A;
     private static final int CHIP_PROGRESS_PROBLEM = 0x55E05252;
 
+    @FunctionalInterface
+    public interface HighlightCallback {
+        void highlight(int nodeId, int chipIndex);
+    }
+
     private final AEBaseScreen<?> screen;
-    private final Consumer<GlobalPos> onHighlightTarget;
+    private final HighlightCallback onHighlightTarget;
     private final int relX;
     private final int relY;
     private int width;
@@ -114,8 +117,19 @@ public final class CraftingTreeRenderer {
     private String nextMatchLabel = "";
     private String labelHideDone = "";
     private String labelFit = "";
+    private String labelScreenshot = "";
     private String labelExpand = "";
     private String labelCollapse = "";
+    @Nullable
+    private Component cachedEmptyText;
+    @Nullable
+    private Component cachedHintText;
+    @Nullable
+    private Component cachedLegacyNotice;
+    @Nullable
+    private Component cachedTruncatedNotice;
+    private int[] spanParent = new int[0];
+    private int activeMatchNodeId = -1;
 
     private boolean expanded;
     private boolean hideCompleted;
@@ -137,11 +151,12 @@ public final class CraftingTreeRenderer {
     // Toolbar button hit rects in screen coordinates (updated during render)
     private int btnHideX, btnHideW;
     private int btnFitX, btnFitW;
+    private int btnShotX, btnShotW;
     private int btnExpandX, btnExpandW;
     private int btnNextX, btnNextW;
     private int btnY;
 
-    public CraftingTreeRenderer(AEBaseScreen<?> screen, Consumer<GlobalPos> onHighlightTarget, int relX, int relY,
+    public CraftingTreeRenderer(AEBaseScreen<?> screen, HighlightCallback onHighlightTarget, int relX, int relY,
             int width, int height) {
         this.screen = screen;
         this.onHighlightTarget = onHighlightTarget;
@@ -176,18 +191,78 @@ public final class CraftingTreeRenderer {
         }
     }
 
-    public boolean jumpToNextSearchMatch() {
+    public Rect2i getExpandedViewportRect() {
+        return new Rect2i(getViewportAbsX(), getViewportAbsY(), getViewportWidth(), getViewportHeight());
+    }
+
+    public boolean jumpToSearchMatch(boolean forward) {
         if (searchMatches.isEmpty()) {
             return false;
         }
-        searchCursor = (searchCursor + 1) % searchMatches.size();
-        refreshNextMatchLabel();
+        if (forward) {
+            searchCursor = (searchCursor + 1) % searchMatches.size();
+        } else {
+            searchCursor = searchCursor <= 0 ? searchMatches.size() - 1 : searchCursor - 1;
+        }
         int targetId = searchMatches.getInt(searchCursor);
-        if (targetId >= 0 && targetId < nodes.length && visible[targetId]) {
+        activeMatchNodeId = targetId;
+        refreshNextMatchLabel();
+        if (targetId < 0 || targetId >= nodes.length) {
+            return false;
+        }
+        if (!visible[targetId]) {
+            boolean unfolded = false;
+            int cur = targetId < spanParent.length ? spanParent[targetId] : -1;
+            int guard = nodes.length;
+            while (cur >= 0 && cur < nodes.length && guard-- > 0) {
+                if (collapsed[cur]) {
+                    collapsed[cur] = false;
+                    unfolded = true;
+                }
+                cur = spanParent[cur];
+            }
+            if (unfolded) {
+                layoutNodes();
+            }
+        }
+        if (visible[targetId]) {
             focusNode(targetId);
             return true;
         }
         return false;
+    }
+
+    public void saveScreenshot() {
+        if (!hasJob()) {
+            return;
+        }
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        for (int i = 0; i < nodes.length; i++) {
+            if (!visible[i]) {
+                continue;
+            }
+            int ch = nodeMachines[i].isEmpty() ? CARD_BODY_HEIGHT : CARD_HEIGHT;
+            if (nodeX[i] < minX) {
+                minX = nodeX[i];
+            }
+            if (nodeY[i] < minY) {
+                minY = nodeY[i];
+            }
+            if (nodeX[i] + CARD_WIDTH > maxX) {
+                maxX = nodeX[i] + CARD_WIDTH;
+            }
+            if (nodeY[i] + ch > maxY) {
+                maxY = nodeY[i] + ch;
+            }
+        }
+        if (minX == Integer.MAX_VALUE) {
+            return;
+        }
+        CraftingTreeScreenshot.captureAndSave(minX, minY, maxX, maxY,
+                g -> drawTreeContent(g, Minecraft.getInstance().font, true));
     }
 
     private void refreshNextMatchLabel() {
@@ -205,8 +280,12 @@ public final class CraftingTreeRenderer {
         }
         labelHideDone = ExtendedLangs.CraftingTreeBtnHideDone.text().getString();
         labelFit = ExtendedLangs.CraftingTreeBtnFit.text().getString();
+        labelScreenshot = ExtendedLangs.CraftingTreeBtnScreenshot.text().getString();
         labelExpand = ExtendedLangs.CraftingTreeBtnExpand.text().getString();
         labelCollapse = ExtendedLangs.CraftingTreeBtnCollapse.text().getString();
+        cachedEmptyText = ExtendedLangs.CraftingTreeEmpty.text();
+        cachedHintText = ExtendedLangs.CraftingTreeControlsHint.text();
+        cachedLegacyNotice = ExtendedLangs.CraftingTreeLegacy.text().withStyle(ChatFormatting.YELLOW);
     }
 
     public boolean hasJob() {
@@ -269,6 +348,10 @@ public final class CraftingTreeRenderer {
             refreshNodeLabels(i);
             refreshChipLabel(i);
         }
+
+        this.cachedTruncatedNotice = snapshot.truncated
+                ? ExtendedLangs.CraftingTreeTruncated.text(n, snapshot.totalNodeCount).withStyle(ChatFormatting.GOLD)
+                : null;
 
         layoutNodes();
         rebuildSearchMatches();
@@ -428,8 +511,10 @@ public final class CraftingTreeRenderer {
             spanChildren[i] = new IntArrayList(2);
         }
         int[] depth = new int[n];
+        this.spanParent = new int[n];
         for (int i = 0; i < n; i++) {
             depth[i] = -1;
+            this.spanParent[i] = -1;
         }
 
         var queue = new IntArrayList(n);
@@ -458,6 +543,7 @@ public final class CraftingTreeRenderer {
                     continue;
                 }
                 depth[v] = depth[u] + 1;
+                spanParent[v] = u;
                 visible[v] = true;
                 spanChildren[u].add(v);
                 queue.add(v);
@@ -592,12 +678,13 @@ public final class CraftingTreeRenderer {
     private void rebuildSearchMatches() {
         searchMatches.clear();
         searchCursor = -1;
+        activeMatchNodeId = -1;
         if (searchTerm.isEmpty()) {
             nextMatchLabel = "";
             return;
         }
         for (int i = 0; i < nodes.length; i++) {
-            if (visible[i] && matchesSearch(nodes[i].primaryOutput())) {
+            if (matchesSearch(nodes[i].primaryOutput()) && (!hideCompleted || visible[i])) {
                 searchMatches.add(i);
             }
         }
@@ -696,11 +783,9 @@ public final class CraftingTreeRenderer {
                 var machines = nodeMachines[hoveredNodeId];
                 if (machines != null && !machines.isEmpty()) {
                     if (Screen.hasShiftDown()) {
-                        for (int i = 0, mn = machines.size(); i < mn; i++) {
-                            onHighlightTarget.accept(machines.get(i).pos());
-                        }
+                        onHighlightTarget.highlight(hoveredNodeId, -1);
                     } else {
-                        onHighlightTarget.accept(machines.get(0).pos());
+                        onHighlightTarget.highlight(hoveredNodeId, 0);
                     }
                     return true;
                 }
@@ -735,6 +820,10 @@ public final class CraftingTreeRenderer {
             setExpanded(!expanded);
             return true;
         }
+        if (mouseX >= btnShotX && mouseX < btnShotX + btnShotW) {
+            saveScreenshot();
+            return true;
+        }
         if (mouseX >= btnFitX && mouseX < btnFitX + btnFitW) {
             fitToView();
             return true;
@@ -747,7 +836,7 @@ public final class CraftingTreeRenderer {
             return true;
         }
         if (btnNextW > 0 && mouseX >= btnNextX && mouseX < btnNextX + btnNextW) {
-            jumpToNextSearchMatch();
+            jumpToSearchMatch(true);
             return true;
         }
         return false;
@@ -801,6 +890,7 @@ public final class CraftingTreeRenderer {
      * (origin at 0, 0) when expanded.
      */
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, boolean screenSpace) {
+        ensureToolbarLabels();
         Font font = Minecraft.getInstance().font;
         hoveredNodeId = -1;
         hoveredChip = false;
@@ -821,9 +911,9 @@ public final class CraftingTreeRenderer {
         guiGraphics.renderOutline(drawX, drawY, vw, vh, BORDER_VIEWPORT);
 
         if (!hasJob()) {
-            var emptyText = ExtendedLangs.CraftingTreeEmpty.text();
-            int textW = font.width(emptyText);
-            guiGraphics.drawString(font, emptyText, drawX + (vw - textW) / 2, drawY + vh / 2 - 4, 0xFF9AA0A6, false);
+            int textW = font.width(cachedEmptyText);
+            guiGraphics.drawString(font, cachedEmptyText, drawX + (vw - textW) / 2, drawY + vh / 2 - 4, 0xFF9AA0A6,
+                    false);
             drawToolbar(guiGraphics, font, absX, absY, drawX, drawY, vw, mouseX, mouseY);
             return;
         }
@@ -862,6 +952,28 @@ public final class CraftingTreeRenderer {
         pose.translate(drawX + panX, drawY + panY, 0);
         pose.scale(zoom, zoom, 1.0f);
 
+        drawTreeContent(guiGraphics, font, false);
+
+        pose.popPose();
+        guiGraphics.disableScissor();
+
+        // Status banners at top-left
+        int bannerY = drawY + 3;
+        if (cachedTruncatedNotice != null) {
+            guiGraphics.drawString(font, cachedTruncatedNotice, drawX + 4, bannerY, 0xFFFFD166, true);
+            bannerY += 10;
+        }
+        if ((flags & CraftingTreeSnapshot.FLAG_LEGACY_INCOMPLETE) != 0) {
+            guiGraphics.drawString(font, cachedLegacyNotice, drawX + 4, bannerY, 0xFFFFE066, true);
+        }
+
+        drawToolbar(guiGraphics, font, absX, absY, drawX, drawY, vw, mouseX, mouseY);
+        guiGraphics.drawString(font, cachedHintText, drawX + 4, drawY + vh - 10, 0xFF7F8694, false);
+    }
+
+    private void drawTreeContent(GuiGraphics guiGraphics, Font font, boolean screenshotMode) {
+        var pose = guiGraphics.pose();
+
         // 1. Draw dependency edges between visible nodes
         for (int i = 0; i < nodes.length; i++) {
             if (!visible[i] || collapsed[i]) {
@@ -880,7 +992,8 @@ public final class CraftingTreeRenderer {
                 int cx = nodeX[childId] + CARD_WIDTH / 2;
                 int cy = nodeY[childId];
                 int midY = (py + cy) / 2;
-                int color = (i == hoveredNodeId || childId == hoveredNodeId) ? EDGE_HIGHLIGHT : EDGE_NORMAL;
+                int color = (!screenshotMode && (i == hoveredNodeId || childId == hoveredNodeId)) ? EDGE_HIGHLIGHT
+                        : EDGE_NORMAL;
                 drawSegment(guiGraphics, px, py, px, midY, color);
                 drawSegment(guiGraphics, px, midY, cx, midY, color);
                 drawSegment(guiGraphics, cx, midY, cx, cy, color);
@@ -901,12 +1014,15 @@ public final class CraftingTreeRenderer {
             long waitAmt = waiting.getAmount(node.primaryOutput());
             boolean active = waitAmt > 0 || (rem > 0 && sub > 0);
             boolean queued = rem > 0;
-            boolean matchesSearch = matchesSearch(node.primaryOutput());
+            boolean completed = !active && !queued;
+            boolean matchesSearch = !screenshotMode && matchesSearch(node.primaryOutput());
 
             int bg = active ? CARD_BG_ACTIVE : (queued ? CARD_BG_QUEUED : CARD_BG_DONE);
-            int border = i == hoveredNodeId ? CARD_BORDER_HOVER
-                    : (matchesSearch ? CARD_BORDER_MATCH
-                            : (active ? CARD_BORDER_ACTIVE : (queued ? CARD_BORDER_QUEUED : CARD_BORDER_DONE)));
+            int border = (!screenshotMode && i == hoveredNodeId) ? CARD_BORDER_HOVER
+                    : ((!screenshotMode && i == activeMatchNodeId) ? 0xFF55FFFF
+                            : (matchesSearch ? CARD_BORDER_MATCH
+                                    : (active ? CARD_BORDER_ACTIVE
+                                            : (queued ? CARD_BORDER_QUEUED : CARD_BORDER_DONE))));
 
             var machines = nodeMachines[i];
             int cardH = machines.isEmpty() ? CARD_BODY_HEIGHT : CARD_HEIGHT;
@@ -914,15 +1030,15 @@ public final class CraftingTreeRenderer {
 
             if (!machines.isEmpty()) {
                 var primaryChip = machines.get(0);
-                boolean isProblem = primaryChip.machineStatus() == CraftingTreeSnapshot.STATUS_PROBLEM;
-                int chipBg = (i == hoveredNodeId && hoveredChip) ? CHIP_BG_HOVER
+                boolean isProblem = !completed && primaryChip.machineStatus() == CraftingTreeSnapshot.STATUS_PROBLEM;
+                int chipBg = (!screenshotMode && i == hoveredNodeId && hoveredChip) ? CHIP_BG_HOVER
                         : (isProblem ? CHIP_BG_PROBLEM
                                 : (primaryChip.targetKind() == CraftingTreeSnapshot.KIND_MACHINE ? CHIP_BG_MACHINE
                                         : CHIP_BG_PROVIDER));
                 guiGraphics.fill(x, y + CARD_BODY_HEIGHT, x + CARD_WIDTH, y + cardH, chipBg);
 
-                // Live machine recipe progress bar fill
-                if (primaryChip.progress() > 0f) {
+                // Live machine recipe progress bar fill (suppressed once step is completed so progress never freezes)
+                if (!completed && primaryChip.progress() > 0f) {
                     int fillW = Math.min(CARD_WIDTH - 2,
                             Math.max(1, Math.round((CARD_WIDTH - 2) * primaryChip.progress())));
                     int progColor = isProblem ? CHIP_PROGRESS_PROBLEM : CHIP_PROGRESS_WORKING;
@@ -957,27 +1073,6 @@ public final class CraftingTreeRenderer {
                 guiGraphics.drawString(font, foldBadge[i], x + CARD_WIDTH - bw - 2, y + 2, 0xFFE6F0FF, false);
             }
         }
-
-        pose.popPose();
-        guiGraphics.disableScissor();
-
-        // Status banners at top-left
-        int bannerY = drawY + 3;
-        if (truncated) {
-            var notice = ExtendedLangs.CraftingTreeTruncated.text(nodes.length, totalNodeCount)
-                    .withStyle(ChatFormatting.GOLD);
-            guiGraphics.drawString(font, notice, drawX + 4, bannerY, 0xFFFFD166, true);
-            bannerY += 10;
-        }
-        if ((flags & CraftingTreeSnapshot.FLAG_LEGACY_INCOMPLETE) != 0) {
-            var notice = ExtendedLangs.CraftingTreeLegacy.text().withStyle(ChatFormatting.YELLOW);
-            guiGraphics.drawString(font, notice, drawX + 4, bannerY, 0xFFFFE066, true);
-        }
-
-        drawToolbar(guiGraphics, font, absX, absY, drawX, drawY, vw, mouseX, mouseY);
-
-        var hint = ExtendedLangs.CraftingTreeControlsHint.text();
-        guiGraphics.drawString(font, hint, drawX + 4, drawY + vh - 10, 0xFF7F8694, false);
     }
 
     private void drawToolbar(GuiGraphics g, Font font, int absX, int absY, int drawX, int drawY, int vw, int mouseX,
@@ -993,8 +1088,13 @@ public final class CraftingTreeRenderer {
         drawMiniButton(g, font, drawX + (btnExpandX - absX), drawBtnY, btnExpandW, expandTxt, expanded,
                 isOver(mouseX, mouseY, btnExpandX, btnY, btnExpandW, BTN_H));
 
+        btnShotW = font.width(labelScreenshot) + 6;
+        btnShotX = btnExpandX - btnShotW - BTN_GAP;
+        drawMiniButton(g, font, drawX + (btnShotX - absX), drawBtnY, btnShotW, labelScreenshot, false,
+                isOver(mouseX, mouseY, btnShotX, btnY, btnShotW, BTN_H));
+
         btnFitW = font.width(labelFit) + 6;
-        btnFitX = btnExpandX - btnFitW - BTN_GAP;
+        btnFitX = btnShotX - btnFitW - BTN_GAP;
         drawMiniButton(g, font, drawX + (btnFitX - absX), drawBtnY, btnFitW, labelFit, false,
                 isOver(mouseX, mouseY, btnFitX, btnY, btnFitW, BTN_H));
 
@@ -1066,15 +1166,18 @@ public final class CraftingTreeRenderer {
                                 .withStyle(ChatFormatting.YELLOW);
                 lines.add(kindLabel);
 
-                if (chip.machineStatus() == CraftingTreeSnapshot.STATUS_WORKING && chip.progress() >= 0f) {
-                    int pct = Math.min(100, Math.round(chip.progress() * 100f));
-                    lines.add(ExtendedLangs.CraftingTreeMachineWorking.text(pct).withStyle(ChatFormatting.GREEN));
-                } else if (chip.machineStatus() == CraftingTreeSnapshot.STATUS_PROBLEM) {
-                    lines.add(chip.statusText() != null
-                            ? chip.statusText().copy().withStyle(ChatFormatting.RED)
-                            : ExtendedLangs.CraftingTreeMachineProblem.text().withStyle(ChatFormatting.RED));
-                } else if (chip.machineStatus() == CraftingTreeSnapshot.STATUS_IDLE) {
-                    lines.add(ExtendedLangs.CraftingTreeMachineIdle.text().withStyle(ChatFormatting.GRAY));
+                boolean stepCompleted = rem == 0 && waitAmt == 0;
+                if (!stepCompleted) {
+                    if (chip.machineStatus() == CraftingTreeSnapshot.STATUS_WORKING && chip.progress() >= 0f) {
+                        int pct = Math.min(100, Math.round(chip.progress() * 100f));
+                        lines.add(ExtendedLangs.CraftingTreeMachineWorking.text(pct).withStyle(ChatFormatting.GREEN));
+                    } else if (chip.machineStatus() == CraftingTreeSnapshot.STATUS_PROBLEM) {
+                        lines.add(chip.statusText() != null
+                                ? chip.statusText().copy().withStyle(ChatFormatting.RED)
+                                : ExtendedLangs.CraftingTreeMachineProblem.text().withStyle(ChatFormatting.RED));
+                    } else if (chip.machineStatus() == CraftingTreeSnapshot.STATUS_IDLE) {
+                        lines.add(ExtendedLangs.CraftingTreeMachineIdle.text().withStyle(ChatFormatting.GRAY));
+                    }
                 }
 
                 var bp = chip.pos().pos();

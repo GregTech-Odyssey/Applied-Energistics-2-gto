@@ -65,6 +65,8 @@ import appeng.menu.locator.MenuLocator;
 import appeng.menu.me.common.IClientRepo;
 import appeng.menu.me.common.IncrementalUpdateHelper;
 
+import com.gto.ae.core.sync.packets.CraftConfirmTreePacket;
+import com.gto.ae.crafting.tree.CraftConfirmTreeSnapshot;
 import com.gto.ae.hooks.gui.menu.IRepoMenu;
 
 /**
@@ -76,6 +78,7 @@ public class CraftConfirmMenu extends AEBaseMenu implements ISubMenu, IRepoMenu 
     private static final String ACTION_CYCLE_CPU = "cycleCpu";
     private static final String ACTION_START_JOB = "startJob";
     private static final String ACTION_REPLAN = "replan";
+    private static final String ACTION_SET_TREE_VIEW = "setTreeView";
 
     private static final SyncableSubmitResult NO_ERROR = new SyncableSubmitResult((ICraftingSubmitResult) null);
 
@@ -126,6 +129,8 @@ public class CraftConfirmMenu extends AEBaseMenu implements ISubMenu, IRepoMenu 
 
     private boolean gto$sent = false;
     private final IClientRepo gto$repo;
+    private boolean treeViewActive = false;
+    private boolean treeSent = false;
 
     public CraftConfirmMenu(int id, Inventory ip, ISubMenuHost te) {
         super(TYPE, id, ip, te);
@@ -139,6 +144,7 @@ public class CraftConfirmMenu extends AEBaseMenu implements ISubMenu, IRepoMenu 
         registerClientAction(ACTION_START_JOB, Boolean.class,
                 follow -> this.startJob(Boolean.TRUE.equals(follow)));
         registerClientAction(ACTION_REPLAN, this::replan);
+        registerClientAction(ACTION_SET_TREE_VIEW, Boolean.class, this::setTreeViewActive);
         this.gto$repo = new Repo(() -> 0, ISortSource.DEFAULT);
     }
 
@@ -180,6 +186,7 @@ public class CraftConfirmMenu extends AEBaseMenu implements ISubMenu, IRepoMenu 
             this.job.cancel(true);
         }
         this.result = null;
+        this.treeSent = false;
         this.clearError();
 
         this.whatToCraft = what;
@@ -246,8 +253,12 @@ public class CraftConfirmMenu extends AEBaseMenu implements ISubMenu, IRepoMenu 
                 }
 
                 this.plan = CraftingPlanSummary.fromJob(getGrid(), getActionSrc(), this.result);
+                this.treeSent = false;
 
                 sendPacketToClient(new CraftConfirmPlanPacket(plan));
+                if (this.treeViewActive) {
+                    sendConfirmTree();
+                }
             } catch (Throwable e) {
                 this.getPlayerInventory().player.sendSystemMessage(Component.literal("Error: " + e));
                 AELog.warn(e);
@@ -422,6 +433,25 @@ public class CraftConfirmMenu extends AEBaseMenu implements ISubMenu, IRepoMenu 
         } else {
             goBack();
         }
+    }
+
+    public void setTreeViewActive(boolean active) {
+        if (isClientSide()) {
+            sendClientAction(ACTION_SET_TREE_VIEW, active);
+            return;
+        }
+        this.treeViewActive = active;
+        if (active && this.result != null && !this.treeSent) {
+            sendConfirmTree();
+        }
+    }
+
+    private void sendConfirmTree() {
+        if (this.result == null) {
+            return;
+        }
+        this.treeSent = true;
+        sendPacketToClient(new CraftConfirmTreePacket(containerId, CraftConfirmTreeSnapshot.fromPlan(this.result)));
     }
 
     public void clearError() {
