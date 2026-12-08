@@ -302,6 +302,8 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
     @Override
     public boolean mouseClicked(double xCoord, double yCoord, int btn) {
         if (treeMode && this.treeRenderer.mouseClicked(xCoord, yCoord, btn)) {
+            this.searchField.setFocused(false);
+            this.setFocused(null);
             return true;
         }
         return super.mouseClicked(xCoord, yCoord, btn);

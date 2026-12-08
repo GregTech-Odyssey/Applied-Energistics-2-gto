@@ -138,9 +138,10 @@ public final class CraftingTreeSnapshot {
             for (int j = 0; j < childCount; j++) {
                 childNodeIds[j] = buf.readVarInt();
             }
-            if (primaryOutput != null) {
-                nodes.add(new Node(id, primaryOutput, outputPerCraft, planned, remaining, submitted, childNodeIds));
+            if (primaryOutput == null) {
+                return EMPTY;
             }
+            nodes.add(new Node(id, primaryOutput, outputPerCraft, planned, remaining, submitted, childNodeIds));
         }
 
         int waitingCount = buf.readVarInt();

@@ -76,6 +76,10 @@ public final class CraftingTreeRenderer {
     private int[] nodeX = new int[0];
     private int[] nodeY = new int[0];
     private boolean[] primaryWaitingOwner = new boolean[0];
+    private String[] nodeTopText = new String[0];
+    private int[] nodeTopColor = new int[0];
+    private String[] nodeBottomText = new String[0];
+    private int[] nodeBottomColor = new int[0];
     private final AEKeyLongMap<AEKey> waiting = new AEKeyLongMap<>();
     private final AEKeyIntMap<AEKey> outputProducerCount = new AEKeyIntMap<>();
     private final AEKeyObjectMap<AEKey, String> lowerNameCache = new AEKeyObjectMap<>();
@@ -127,6 +131,10 @@ public final class CraftingTreeRenderer {
         this.remaining = new long[n];
         this.submitted = new long[n];
         this.primaryWaitingOwner = new boolean[n];
+        this.nodeTopText = new String[n];
+        this.nodeTopColor = new int[n];
+        this.nodeBottomText = new String[n];
+        this.nodeBottomColor = new int[n];
         this.outputProducerCount.clear();
 
         for (int i = 0; i < n; i++) {
@@ -147,6 +155,10 @@ public final class CraftingTreeRenderer {
             this.waiting.set(entry.what(), entry.amount());
         }
 
+        for (int i = 0; i < n; i++) {
+            refreshNodeLabels(i);
+        }
+
         layoutNodes();
         if (!sameJob) {
             resetCamera();
@@ -162,15 +174,50 @@ public final class CraftingTreeRenderer {
             if (id >= 0 && id < this.remaining.length) {
                 this.remaining[id] = delta.remainingExecutions.getLong(i);
                 this.submitted[id] = delta.submittedExecutions.getLong(i);
+                refreshNodeLabels(id);
             }
         }
-        for (int i = 0, n = delta.waitingUpdates.size(); i < n; i++) {
-            var entry = delta.waitingUpdates.get(i);
-            if (entry.amount() <= 0) {
-                this.waiting.remove(entry.what());
-            } else {
-                this.waiting.set(entry.what(), entry.amount());
+        if (!delta.waitingUpdates.isEmpty()) {
+            for (int i = 0, n = delta.waitingUpdates.size(); i < n; i++) {
+                var entry = delta.waitingUpdates.get(i);
+                if (entry.amount() <= 0) {
+                    this.waiting.remove(entry.what());
+                } else {
+                    this.waiting.set(entry.what(), entry.amount());
+                }
             }
+            for (int i = 0; i < this.nodes.length; i++) {
+                refreshNodeLabels(i);
+            }
+        }
+    }
+
+    private void refreshNodeLabels(int i) {
+        var node = nodes[i];
+        long rem = remaining[i];
+        long sub = submitted[i];
+        long waitAmt = waiting.getAmount(node.primaryOutput());
+
+        if (rem > 0) {
+            nodeTopText[i] = "Q:" + formatCompact(rem);
+            nodeTopColor[i] = 0xFFFFD166;
+        } else if (waitAmt > 0) {
+            nodeTopText[i] = "W:" + node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT);
+            nodeTopColor[i] = 0xFF7BE495;
+        } else {
+            nodeTopText[i] = "OK";
+            nodeTopColor[i] = 0xFF9AA0A6;
+        }
+
+        if (waitAmt > 0 && rem > 0 && primaryWaitingOwner[i]) {
+            nodeBottomText[i] = "W:" + node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT);
+            nodeBottomColor[i] = 0xFF7BE495;
+        } else if (sub > 0) {
+            nodeBottomText[i] = "S:" + formatCompact(sub);
+            nodeBottomColor[i] = 0xFFB8C4D4;
+        } else {
+            nodeBottomText[i] = "/" + formatCompact(node.plannedExecutions());
+            nodeBottomColor[i] = 0xFF8A909B;
         }
     }
 
@@ -197,8 +244,24 @@ public final class CraftingTreeRenderer {
             }
         }
         if (queue.isEmpty()) {
-            depth[0] = 0;
-            queue.add(0);
+            int[] inDegree = new int[n];
+            for (int i = 0; i < n; i++) {
+                for (int childId : nodes[i].childNodeIds()) {
+                    if (childId >= 0 && childId < n) {
+                        inDegree[childId]++;
+                    }
+                }
+            }
+            for (int i = 0; i < n; i++) {
+                if (inDegree[i] == 0) {
+                    depth[i] = 0;
+                    queue.add(i);
+                }
+            }
+            if (queue.isEmpty()) {
+                depth[0] = 0;
+                queue.add(0);
+            }
         }
 
         int head = 0;
@@ -412,35 +475,9 @@ public final class CraftingTreeRenderer {
 
             AEKeyRendering.drawInGui(mc, guiGraphics, x + 4, y + 6, node.primaryOutput());
 
-            // Compact counts to the right of the 16x16 icon
             int textX = x + 23;
-            String topLine;
-            int topColor;
-            if (rem > 0) {
-                topLine = "Q:" + formatCompact(rem);
-                topColor = 0xFFFFD166;
-            } else if (waitAmt > 0) {
-                topLine = "W:" + node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT);
-                topColor = 0xFF7BE495;
-            } else {
-                topLine = "OK";
-                topColor = 0xFF9AA0A6;
-            }
-            guiGraphics.drawString(font, topLine, textX, y + 5, topColor, false);
-
-            String bottomLine;
-            int bottomColor;
-            if (waitAmt > 0 && rem > 0 && primaryWaitingOwner[i]) {
-                bottomLine = "W:" + node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT);
-                bottomColor = 0xFF7BE495;
-            } else if (sub > 0) {
-                bottomLine = "S:" + formatCompact(sub);
-                bottomColor = 0xFFB8C4D4;
-            } else {
-                bottomLine = "/" + formatCompact(node.plannedExecutions());
-                bottomColor = 0xFF8A909B;
-            }
-            guiGraphics.drawString(font, bottomLine, textX, y + 15, bottomColor, false);
+            guiGraphics.drawString(font, nodeTopText[i], textX, y + 5, nodeTopColor[i], false);
+            guiGraphics.drawString(font, nodeBottomText[i], textX, y + 15, nodeBottomColor[i], false);
         }
 
         pose.popPose();
