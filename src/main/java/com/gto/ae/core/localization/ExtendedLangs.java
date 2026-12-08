@@ -208,7 +208,11 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     CraftingTreeTargetMachine("机器：%s", "Machine: %s"),
     CraftingTreeTargetProvider("提供器：%s", "Provider: %s"),
     CraftingTreeChipSubmissions("已分发 %s 次（%s, %s, %s）", "Submitted %s× (%s, %s, %s)"),
-    CraftingTreeChipClickHint("左键点击在世界中高亮位置", "Left-click to highlight in world");
+    CraftingTreeChipClickHint("左键点击在世界中高亮位置", "Left-click to highlight in world"),
+    CraftingTreeShortQueued("排:%s", "Q:%s"),
+    CraftingTreeShortSubmitted("发:%s", "S:%s"),
+    CraftingTreeShortWaiting("等:%s", "W:%s"),
+    CraftingTreeShortDone("完成", "OK");
 
     private final String enText;
     private final String cnText;

@@ -243,21 +243,23 @@ public final class CraftingTreeRenderer {
         long waitAmt = waiting.getAmount(node.primaryOutput());
 
         if (rem > 0) {
-            nodeTopText[i] = "Q:" + formatCompact(rem);
+            nodeTopText[i] = ExtendedLangs.CraftingTreeShortQueued.text(formatCompact(rem)).getString();
             nodeTopColor[i] = 0xFFFFD166;
         } else if (waitAmt > 0) {
-            nodeTopText[i] = "W:" + node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT);
+            nodeTopText[i] = ExtendedLangs.CraftingTreeShortWaiting
+                    .text(node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT)).getString();
             nodeTopColor[i] = 0xFF7BE495;
         } else {
-            nodeTopText[i] = "OK";
+            nodeTopText[i] = ExtendedLangs.CraftingTreeShortDone.text().getString();
             nodeTopColor[i] = 0xFF9AA0A6;
         }
 
         if (waitAmt > 0 && rem > 0 && primaryWaitingOwner[i]) {
-            nodeBottomText[i] = "W:" + node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT);
+            nodeBottomText[i] = ExtendedLangs.CraftingTreeShortWaiting
+                    .text(node.primaryOutput().formatAmount(waitAmt, AmountFormat.SLOT)).getString();
             nodeBottomColor[i] = 0xFF7BE495;
         } else if (sub > 0) {
-            nodeBottomText[i] = "S:" + formatCompact(sub);
+            nodeBottomText[i] = ExtendedLangs.CraftingTreeShortSubmitted.text(formatCompact(sub)).getString();
             nodeBottomColor[i] = 0xFFB8C4D4;
         } else {
             nodeBottomText[i] = "/" + formatCompact(node.plannedExecutions());
