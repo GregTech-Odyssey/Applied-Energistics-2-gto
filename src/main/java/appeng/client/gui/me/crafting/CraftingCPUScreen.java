@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.time.DurationFormatUtils;
+import org.lwjgl.glfw.GLFW;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -103,7 +104,8 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         this.background = new TiledBackground(background, HEADER_HEIGHT, ROW_HEIGHT, BASE_ROWS);
 
         this.table = new CraftingStatusTableRenderer(this, 9, 19);
-        this.treeRenderer = new CraftingTreeRenderer(this, 9, 19, 203, BASE_ROWS * ROW_HEIGHT);
+        this.treeRenderer = new CraftingTreeRenderer(this, menu::highlightTreeTarget, 9, 19, 203,
+                BASE_ROWS * ROW_HEIGHT);
 
         this.scrollbar = widgets.addScrollBar("scrollbar", Scrollbar.BIG);
 
@@ -297,6 +299,15 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
             }
         }
         super.renderTooltip(guiGraphics, x, y);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (!searchField.isFocused() && keyCode == GLFW.GLFW_KEY_G) {
+            setTreeMode(!treeMode);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

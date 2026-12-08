@@ -23,7 +23,13 @@ import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
@@ -59,6 +65,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
 
     private static final String ACTION_CANCEL_CRAFTING = "cancelCrafting";
     private static final String ACTION_SET_TREE_VIEW = "setTreeView";
+    private static final String ACTION_HIGHLIGHT_TREE_TARGET = "highlightTreeTarget";
     private static final int TREE_SYNC_INTERVAL_TICKS = 4;
 
     public static final MenuType<CraftingCPUMenu> TYPE = MenuTypeBuilder
@@ -116,6 +123,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
 
         registerClientAction(ACTION_CANCEL_CRAFTING, this::cancelCrafting);
         registerClientAction(ACTION_SET_TREE_VIEW, Boolean.class, this::setTreeViewActive);
+        registerClientAction(ACTION_HIGHLIGHT_TREE_TARGET, String.class, this::handleHighlightTreeTarget);
     }
 
     protected void setCPU(ICraftingCPU c) {
@@ -161,6 +169,40 @@ public class CraftingCPUMenu extends AEBaseMenu {
             if (this.cpu != null) {
                 this.cpu.cancelJob();
             }
+        }
+    }
+
+    public void highlightTreeTarget(GlobalPos pos) {
+        var encoded = pos.dimension().location().toString() + "|" + pos.pos().asLong();
+        if (isClientSide()) {
+            sendClientAction(ACTION_HIGHLIGHT_TREE_TARGET, encoded);
+            return;
+        }
+        handleHighlightTreeTarget(encoded);
+    }
+
+    private void handleHighlightTreeTarget(String encoded) {
+        if (this.cpu == null || !(getPlayer() instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+        int sep = encoded.indexOf('|');
+        if (sep <= 0 || sep >= encoded.length() - 1) {
+            return;
+        }
+        var dimId = ResourceLocation.tryParse(encoded.substring(0, sep));
+        if (dimId == null) {
+            return;
+        }
+        long posLong;
+        try {
+            posLong = Long.parseLong(encoded.substring(sep + 1));
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        var provider = this.cpu.craftingLogic.getCraftingTreeProvider();
+        if (provider != null) {
+            provider.highlightPosition(serverPlayer,
+                    GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimId), BlockPos.of(posLong)));
         }
     }
 
@@ -296,15 +338,22 @@ public class CraftingCPUMenu extends AEBaseMenu {
         var changedIds = new IntArrayList();
         var changedRem = new LongArrayList();
         var changedSub = new LongArrayList();
+        var machineNodeIds = new IntArrayList();
+        var machineUpdates = new ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>>();
         for (int i = 0; i < nodeCount; i++) {
             long rem = this.scratchTreeRemaining[i];
             long sub = this.scratchTreeSubmitted[i];
-            if (rem != this.lastTreeRemaining[i] || sub != this.lastTreeSubmitted[i]) {
+            boolean subChanged = sub != this.lastTreeSubmitted[i];
+            if (rem != this.lastTreeRemaining[i] || subChanged) {
                 this.lastTreeRemaining[i] = rem;
                 this.lastTreeSubmitted[i] = sub;
                 changedIds.add(i);
                 changedRem.add(rem);
                 changedSub.add(sub);
+                if (subChanged) {
+                    machineNodeIds.add(i);
+                    machineUpdates.add(provider.getNodeMachines(i));
+                }
             }
         }
 
@@ -328,9 +377,10 @@ public class CraftingCPUMenu extends AEBaseMenu {
             this.scratchTreeWaiting.fastForEach(this.lastTreeWaiting::set);
         }
 
-        if (!changedIds.isEmpty() || !waitingUpdates.isEmpty()) {
+        if (!changedIds.isEmpty() || !waitingUpdates.isEmpty() || !machineNodeIds.isEmpty()) {
             sendPacketToClient(CraftingTreePacket.delta(containerId,
-                    new CraftingTreeDelta(currentJobId, changedIds, changedRem, changedSub, waitingUpdates)));
+                    new CraftingTreeDelta(currentJobId, changedIds, changedRem, changedSub, waitingUpdates,
+                            machineNodeIds, machineUpdates)));
         }
     }
 

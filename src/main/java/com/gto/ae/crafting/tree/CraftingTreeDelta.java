@@ -20,22 +20,28 @@ public final class CraftingTreeDelta {
     public final LongArrayList remainingExecutions;
     public final LongArrayList submittedExecutions;
     public final ObjectArrayList<CraftingTreeSnapshot.WaitingEntry> waitingUpdates;
+    public final IntArrayList machineNodeIds;
+    public final ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>> machineUpdates;
 
     public CraftingTreeDelta(
             UUID jobId,
             IntArrayList nodeIds,
             LongArrayList remainingExecutions,
             LongArrayList submittedExecutions,
-            ObjectArrayList<CraftingTreeSnapshot.WaitingEntry> waitingUpdates) {
+            ObjectArrayList<CraftingTreeSnapshot.WaitingEntry> waitingUpdates,
+            IntArrayList machineNodeIds,
+            ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>> machineUpdates) {
         this.jobId = jobId;
         this.nodeIds = nodeIds;
         this.remainingExecutions = remainingExecutions;
         this.submittedExecutions = submittedExecutions;
         this.waitingUpdates = waitingUpdates;
+        this.machineNodeIds = machineNodeIds;
+        this.machineUpdates = machineUpdates;
     }
 
     public boolean isEmpty() {
-        return nodeIds.isEmpty() && waitingUpdates.isEmpty();
+        return nodeIds.isEmpty() && waitingUpdates.isEmpty() && machineNodeIds.isEmpty();
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -55,6 +61,13 @@ public final class CraftingTreeDelta {
             var entry = waitingUpdates.get(i);
             AEKey.writeKey(buf, entry.what());
             buf.writeVarLong(entry.amount());
+        }
+
+        int machineCount = machineNodeIds.size();
+        buf.writeVarInt(machineCount);
+        for (int i = 0; i < machineCount; i++) {
+            buf.writeVarInt(machineNodeIds.getInt(i));
+            CraftingTreeSnapshot.writeMachines(buf, machineUpdates.get(i));
         }
     }
 
@@ -81,6 +94,14 @@ public final class CraftingTreeDelta {
             }
         }
 
-        return new CraftingTreeDelta(jobId, nodeIds, remaining, submitted, waiting);
+        int machineCount = buf.readVarInt();
+        var machineNodeIds = new IntArrayList(machineCount);
+        var machineUpdates = new ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>>(machineCount);
+        for (int i = 0; i < machineCount; i++) {
+            machineNodeIds.add(buf.readVarInt());
+            machineUpdates.add(CraftingTreeSnapshot.readMachines(buf));
+        }
+
+        return new CraftingTreeDelta(jobId, nodeIds, remaining, submitted, waiting, machineNodeIds, machineUpdates);
     }
 }

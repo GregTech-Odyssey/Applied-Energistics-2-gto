@@ -4,7 +4,13 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
@@ -21,7 +27,11 @@ public final class CraftingTreeSnapshot {
     public static final byte FLAG_ORDER = 1;
     public static final byte FLAG_LEGACY_INCOMPLETE = 2;
 
+    public static final byte KIND_PROVIDER = 0;
+    public static final byte KIND_MACHINE = 1;
+
     private static final int[] EMPTY_INTS = new int[0];
+    public static final ObjectArrayList<MachineChip> EMPTY_MACHINES = new ObjectArrayList<>(0);
 
     public static final CraftingTreeSnapshot EMPTY = new CraftingTreeSnapshot(
             null,
@@ -97,6 +107,7 @@ public final class CraftingTreeSnapshot {
             for (int childId : node.childNodeIds) {
                 buf.writeVarInt(childId);
             }
+            writeMachines(buf, node.machines);
         }
 
         int waitingCount = waiting.size();
@@ -138,10 +149,12 @@ public final class CraftingTreeSnapshot {
             for (int j = 0; j < childCount; j++) {
                 childNodeIds[j] = buf.readVarInt();
             }
+            var machines = readMachines(buf);
             if (primaryOutput == null) {
                 return EMPTY;
             }
-            nodes.add(new Node(id, primaryOutput, outputPerCraft, planned, remaining, submitted, childNodeIds));
+            nodes.add(new Node(id, primaryOutput, outputPerCraft, planned, remaining, submitted, childNodeIds,
+                    machines));
         }
 
         int waitingCount = buf.readVarInt();
@@ -158,6 +171,43 @@ public final class CraftingTreeSnapshot {
                 waiting);
     }
 
+    public static void writeMachines(FriendlyByteBuf buf, ObjectArrayList<MachineChip> machines) {
+        int count = machines.size();
+        buf.writeVarInt(count);
+        for (int i = 0; i < count; i++) {
+            var chip = machines.get(i);
+            var dim = chip.pos.dimension().location();
+            buf.writeUtf(dim.getNamespace());
+            buf.writeUtf(dim.getPath());
+            buf.writeLong(chip.pos.pos().asLong());
+            buf.writeBoolean(chip.icon != null);
+            if (chip.icon != null) {
+                AEKey.writeKey(buf, chip.icon);
+            }
+            buf.writeComponent(chip.displayName);
+            buf.writeByte(chip.targetKind);
+            buf.writeVarLong(chip.submittedExecutions);
+        }
+    }
+
+    public static ObjectArrayList<MachineChip> readMachines(FriendlyByteBuf buf) {
+        int count = buf.readVarInt();
+        if (count == 0) {
+            return EMPTY_MACHINES;
+        }
+        var list = new ObjectArrayList<MachineChip>(count);
+        for (int i = 0; i < count; i++) {
+            var dimId = new ResourceLocation(buf.readUtf(), buf.readUtf());
+            var pos = GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimId), BlockPos.of(buf.readLong()));
+            var icon = buf.readBoolean() ? AEKey.readKey(buf) : null;
+            var name = buf.readComponent();
+            byte kind = buf.readByte();
+            long submitted = buf.readVarLong();
+            list.add(new MachineChip(pos, icon, name, kind, submitted));
+        }
+        return list;
+    }
+
     public record Node(
             int id,
             AEKey primaryOutput,
@@ -165,7 +215,16 @@ public final class CraftingTreeSnapshot {
             long plannedExecutions,
             long remainingExecutions,
             long submittedExecutions,
-            int[] childNodeIds) {
+            int[] childNodeIds,
+            ObjectArrayList<MachineChip> machines) {
+    }
+
+    public record MachineChip(
+            GlobalPos pos,
+            @Nullable AEKey icon,
+            Component displayName,
+            byte targetKind,
+            long submittedExecutions) {
     }
 
     public record WaitingEntry(AEKey what, long amount) {

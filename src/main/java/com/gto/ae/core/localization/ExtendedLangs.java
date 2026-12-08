@@ -203,7 +203,12 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     CraftingTreeDone("已完成", "Completed"),
     CraftingTreeTruncated("仅显示前 %s / %s 个步骤", "Showing first %s / %s steps"),
     CraftingTreeLegacy("旧存档任务：仅显示可恢复的步骤", "Legacy save job: showing recoverable steps only"),
-    CraftingTreeControlsHint("拖动平移 · 滚轮缩放 · 右键重置视角", "Drag to pan · Scroll to zoom · Right-click to reset");
+    CraftingTreeControlsHint("[G] 切换视图 · 拖动平移 · 滚轮缩放 · 右键重置",
+            "[G] Toggle view · Drag pan · Scroll zoom · Right-click reset"),
+    CraftingTreeTargetMachine("机器：%s", "Machine: %s"),
+    CraftingTreeTargetProvider("提供器：%s", "Provider: %s"),
+    CraftingTreeChipSubmissions("已分发 %s 次（%s, %s, %s）", "Submitted %s× (%s, %s, %s)"),
+    CraftingTreeChipClickHint("左键点击在世界中高亮位置", "Left-click to highlight in world");
 
     private final String enText;
     private final String cnText;

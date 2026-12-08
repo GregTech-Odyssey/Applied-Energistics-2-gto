@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -12,9 +13,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 import appeng.api.client.AEKeyRendering;
 import appeng.api.stacks.AEKey;
@@ -35,8 +38,10 @@ import com.gto.ae.crafting.tree.CraftingTreeSnapshot;
  */
 public final class CraftingTreeRenderer {
 
-    private static final int CARD_WIDTH = 74;
-    private static final int CARD_HEIGHT = 28;
+    private static final int CARD_WIDTH = 86;
+    private static final int CARD_BODY_HEIGHT = 26;
+    private static final int CHIP_HEIGHT = 13;
+    private static final int CARD_HEIGHT = CARD_BODY_HEIGHT + CHIP_HEIGHT;
     private static final int H_GAP = 14;
     private static final int V_GAP = 22;
     private static final float MIN_ZOOM = 0.4f;
@@ -55,8 +60,12 @@ public final class CraftingTreeRenderer {
     private static final int CARD_BORDER_DONE = 0xFF555A64;
     private static final int CARD_BORDER_MATCH = 0xFFFFD84D;
     private static final int CARD_BORDER_HOVER = 0xFFFFFFFF;
+    private static final int CHIP_BG_MACHINE = 0xFF1E2D3D;
+    private static final int CHIP_BG_PROVIDER = 0xFF2E2A20;
+    private static final int CHIP_BG_HOVER = 0xFF36506B;
 
     private final AEBaseScreen<?> screen;
+    private final Consumer<GlobalPos> onHighlightTarget;
     private final int relX;
     private final int relY;
     private int width;
@@ -73,6 +82,8 @@ public final class CraftingTreeRenderer {
     private CraftingTreeSnapshot.Node[] nodes = new CraftingTreeSnapshot.Node[0];
     private long[] remaining = new long[0];
     private long[] submitted = new long[0];
+    @SuppressWarnings("unchecked")
+    private ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] nodeMachines = new ObjectArrayList[0];
     private int[] nodeX = new int[0];
     private int[] nodeY = new int[0];
     private boolean[] primaryWaitingOwner = new boolean[0];
@@ -80,6 +91,7 @@ public final class CraftingTreeRenderer {
     private int[] nodeTopColor = new int[0];
     private String[] nodeBottomText = new String[0];
     private int[] nodeBottomColor = new int[0];
+    private String[] chipLabel = new String[0];
     private final AEKeyLongMap<AEKey> waiting = new AEKeyLongMap<>();
     private final AEKeyIntMap<AEKey> outputProducerCount = new AEKeyIntMap<>();
     private final AEKeyObjectMap<AEKey, String> lowerNameCache = new AEKeyObjectMap<>();
@@ -93,11 +105,14 @@ public final class CraftingTreeRenderer {
     private String searchTerm = "";
 
     private int hoveredNodeId = -1;
+    private boolean hoveredChip;
     @Nullable
     private StackWithBounds hoveredStack;
 
-    public CraftingTreeRenderer(AEBaseScreen<?> screen, int relX, int relY, int width, int height) {
+    public CraftingTreeRenderer(AEBaseScreen<?> screen, Consumer<GlobalPos> onHighlightTarget, int relX, int relY,
+            int width, int height) {
         this.screen = screen;
+        this.onHighlightTarget = onHighlightTarget;
         this.relX = relX;
         this.relY = relY;
         this.width = width;
@@ -130,11 +145,15 @@ public final class CraftingTreeRenderer {
         this.nodes = new CraftingTreeSnapshot.Node[n];
         this.remaining = new long[n];
         this.submitted = new long[n];
+        @SuppressWarnings("unchecked")
+        ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] machinesArr = new ObjectArrayList[n];
+        this.nodeMachines = machinesArr;
         this.primaryWaitingOwner = new boolean[n];
         this.nodeTopText = new String[n];
         this.nodeTopColor = new int[n];
         this.nodeBottomText = new String[n];
         this.nodeBottomColor = new int[n];
+        this.chipLabel = new String[n];
         this.outputProducerCount.clear();
 
         for (int i = 0; i < n; i++) {
@@ -142,6 +161,7 @@ public final class CraftingTreeRenderer {
             this.nodes[i] = node;
             this.remaining[i] = node.remainingExecutions();
             this.submitted[i] = node.submittedExecutions();
+            this.nodeMachines[i] = node.machines();
             int prev = this.outputProducerCount.getAmount(node.primaryOutput());
             this.outputProducerCount.set(node.primaryOutput(), prev + 1);
             if (prev == 0) {
@@ -157,6 +177,7 @@ public final class CraftingTreeRenderer {
 
         for (int i = 0; i < n; i++) {
             refreshNodeLabels(i);
+            refreshChipLabel(i);
         }
 
         layoutNodes();
@@ -190,6 +211,28 @@ public final class CraftingTreeRenderer {
                 refreshNodeLabels(i);
             }
         }
+        for (int i = 0, mn = delta.machineNodeIds.size(); i < mn; i++) {
+            int id = delta.machineNodeIds.getInt(i);
+            if (id >= 0 && id < this.nodeMachines.length) {
+                this.nodeMachines[id] = delta.machineUpdates.get(i);
+                refreshChipLabel(id);
+            }
+        }
+    }
+
+    private void refreshChipLabel(int i) {
+        var machines = nodeMachines[i];
+        if (machines == null || machines.isEmpty()) {
+            chipLabel[i] = "";
+            return;
+        }
+        var primary = machines.get(0);
+        Font font = Minecraft.getInstance().font;
+        String raw = primary.displayName().getString();
+        String suffix = machines.size() > 1 ? " +" + (machines.size() - 1) : "";
+        int maxW = CARD_WIDTH - 18 - (suffix.isEmpty() ? 0 : font.width(suffix));
+        String trimmed = font.width(raw) <= maxW ? raw : font.plainSubstrByWidth(raw, Math.max(8, maxW - 6)) + "..";
+        chipLabel[i] = trimmed + suffix;
     }
 
     private void refreshNodeLabels(int i) {
@@ -335,6 +378,13 @@ public final class CraftingTreeRenderer {
             return false;
         }
         if (button == 0) {
+            if (hoveredNodeId >= 0 && hoveredChip && hoveredNodeId < nodeMachines.length) {
+                var machines = nodeMachines[hoveredNodeId];
+                if (machines != null && !machines.isEmpty()) {
+                    onHighlightTarget.accept(machines.get(0).pos());
+                    return true;
+                }
+            }
             dragging = true;
             lastDragX = mouseX;
             lastDragY = mouseY;
@@ -387,6 +437,7 @@ public final class CraftingTreeRenderer {
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY) {
         Font font = Minecraft.getInstance().font;
         hoveredNodeId = -1;
+        hoveredChip = false;
         hoveredStack = null;
 
         int absX = screen.getGuiLeft() + relX;
@@ -408,13 +459,15 @@ public final class CraftingTreeRenderer {
             float worldX = (mouseX - absX - panX) / zoom;
             float worldY = (mouseY - absY - panY) / zoom;
             for (int i = nodes.length - 1; i >= 0; i--) {
+                int cardH = nodeMachines[i].isEmpty() ? CARD_BODY_HEIGHT : CARD_HEIGHT;
                 if (worldX >= nodeX[i] && worldX < nodeX[i] + CARD_WIDTH
-                        && worldY >= nodeY[i] && worldY < nodeY[i] + CARD_HEIGHT) {
+                        && worldY >= nodeY[i] && worldY < nodeY[i] + cardH) {
                     hoveredNodeId = i;
+                    hoveredChip = !nodeMachines[i].isEmpty() && worldY >= nodeY[i] + CARD_BODY_HEIGHT;
                     int sx = absX + Math.round(panX + nodeX[i] * zoom);
                     int sy = absY + Math.round(panY + nodeY[i] * zoom);
                     int sw = Math.max(1, Math.round(CARD_WIDTH * zoom));
-                    int sh = Math.max(1, Math.round(CARD_HEIGHT * zoom));
+                    int sh = Math.max(1, Math.round(CARD_BODY_HEIGHT * zoom));
                     var node = nodes[i];
                     long displayAmount = Math.max(1L, node.plannedExecutions() * Math.max(1L, node.outputPerCraft()));
                     hoveredStack = new StackWithBounds(new GenericStack(node.primaryOutput(), displayAmount),
@@ -437,7 +490,7 @@ public final class CraftingTreeRenderer {
                 continue;
             }
             int px = nodeX[i] + CARD_WIDTH / 2;
-            int py = nodeY[i] + CARD_HEIGHT;
+            int py = nodeY[i] + (nodeMachines[i].isEmpty() ? CARD_BODY_HEIGHT : CARD_HEIGHT);
             for (int childId : children) {
                 if (childId < 0 || childId >= nodes.length) {
                     continue;
@@ -470,14 +523,38 @@ public final class CraftingTreeRenderer {
                     : (matchesSearch ? CARD_BORDER_MATCH
                             : (active ? CARD_BORDER_ACTIVE : (queued ? CARD_BORDER_QUEUED : CARD_BORDER_DONE)));
 
-            guiGraphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, bg);
-            guiGraphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
+            var machines = nodeMachines[i];
+            int cardH = machines.isEmpty() ? CARD_BODY_HEIGHT : CARD_HEIGHT;
+            guiGraphics.fill(x, y, x + CARD_WIDTH, y + CARD_BODY_HEIGHT, bg);
 
-            AEKeyRendering.drawInGui(mc, guiGraphics, x + 4, y + 6, node.primaryOutput());
+            if (!machines.isEmpty()) {
+                var primaryChip = machines.get(0);
+                int chipBg = (i == hoveredNodeId && hoveredChip) ? CHIP_BG_HOVER
+                        : (primaryChip.targetKind() == CraftingTreeSnapshot.KIND_MACHINE ? CHIP_BG_MACHINE
+                                : CHIP_BG_PROVIDER);
+                guiGraphics.fill(x, y + CARD_BODY_HEIGHT, x + CARD_WIDTH, y + cardH, chipBg);
+                guiGraphics.fill(x + 1, y + CARD_BODY_HEIGHT, x + CARD_WIDTH - 1, y + CARD_BODY_HEIGHT + 1,
+                        BORDER_VIEWPORT);
+
+                if (primaryChip.icon() != null) {
+                    pose.pushPose();
+                    pose.translate(x + 3, y + CARD_BODY_HEIGHT + 2, 0);
+                    pose.scale(0.5625f, 0.5625f, 1.0f);
+                    AEKeyRendering.drawInGui(mc, guiGraphics, 0, 0, primaryChip.icon());
+                    pose.popPose();
+                }
+                int chipTextColor = primaryChip.targetKind() == CraftingTreeSnapshot.KIND_MACHINE ? 0xFFAAD4FF
+                        : 0xFFE6D29A;
+                guiGraphics.drawString(font, chipLabel[i], x + 15, y + CARD_BODY_HEIGHT + 3, chipTextColor, false);
+            }
+
+            guiGraphics.renderOutline(x, y, CARD_WIDTH, cardH, border);
+
+            AEKeyRendering.drawInGui(mc, guiGraphics, x + 4, y + 5, node.primaryOutput());
 
             int textX = x + 23;
-            guiGraphics.drawString(font, nodeTopText[i], textX, y + 5, nodeTopColor[i], false);
-            guiGraphics.drawString(font, nodeBottomText[i], textX, y + 15, nodeBottomColor[i], false);
+            guiGraphics.drawString(font, nodeTopText[i], textX, y + 4, nodeTopColor[i], false);
+            guiGraphics.drawString(font, nodeBottomText[i], textX, y + 14, nodeBottomColor[i], false);
         }
 
         pose.popPose();
@@ -528,6 +605,24 @@ public final class CraftingTreeRenderer {
             }
         } else if (rem == 0) {
             lines.add(ExtendedLangs.CraftingTreeDone.text().withStyle(ChatFormatting.DARK_GREEN));
+        }
+
+        var machines = nodeMachines[hoveredNodeId];
+        if (machines != null && !machines.isEmpty()) {
+            for (int i = 0, mn = machines.size(); i < mn; i++) {
+                var chip = machines.get(i);
+                var kindLabel = chip.targetKind() == CraftingTreeSnapshot.KIND_MACHINE
+                        ? ExtendedLangs.CraftingTreeTargetMachine.text(chip.displayName())
+                                .withStyle(ChatFormatting.AQUA)
+                        : ExtendedLangs.CraftingTreeTargetProvider.text(chip.displayName())
+                                .withStyle(ChatFormatting.YELLOW);
+                lines.add(kindLabel);
+                var bp = chip.pos().pos();
+                lines.add(ExtendedLangs.CraftingTreeChipSubmissions
+                        .text(chip.submittedExecutions(), bp.getX(), bp.getY(), bp.getZ())
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            lines.add(ExtendedLangs.CraftingTreeChipClickHint.text().withStyle(ChatFormatting.DARK_GRAY));
         }
         return lines;
     }
