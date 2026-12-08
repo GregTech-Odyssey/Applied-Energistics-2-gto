@@ -807,6 +807,10 @@ public class PatternProviderLogic implements InternalInventoryHost, ICraftingPro
         }
     }
 
+    public PatternProviderLogicHost getHost() {
+        return this.host;
+    }
+
     private boolean getRedstoneState() {
         if (redstoneState == YesNo.UNDECIDED) {
             var be = this.host.getBlockEntity();

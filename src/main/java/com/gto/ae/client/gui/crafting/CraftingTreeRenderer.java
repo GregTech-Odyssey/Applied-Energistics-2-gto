@@ -12,6 +12,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
@@ -381,7 +382,13 @@ public final class CraftingTreeRenderer {
             if (hoveredNodeId >= 0 && hoveredChip && hoveredNodeId < nodeMachines.length) {
                 var machines = nodeMachines[hoveredNodeId];
                 if (machines != null && !machines.isEmpty()) {
-                    onHighlightTarget.accept(machines.get(0).pos());
+                    if (Screen.hasShiftDown()) {
+                        for (int i = 0, mn = machines.size(); i < mn; i++) {
+                            onHighlightTarget.accept(machines.get(i).pos());
+                        }
+                    } else {
+                        onHighlightTarget.accept(machines.get(0).pos());
+                    }
                     return true;
                 }
             }
