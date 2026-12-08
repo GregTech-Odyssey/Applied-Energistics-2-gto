@@ -347,6 +347,10 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
             this.setFocused(null);
             return true;
         }
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            this.treeRenderer.setExpanded(false);
+            return true;
+        }
         return super.mouseClicked(xCoord, yCoord, btn);
     }
 

@@ -111,6 +111,11 @@ public final class CraftingTreeRenderer {
     private final AEKeyObjectMap<AEKey, String> lowerNameCache = new AEKeyObjectMap<>();
     private final IntArrayList searchMatches = new IntArrayList();
     private int searchCursor = -1;
+    private String nextMatchLabel = "";
+    private String labelHideDone = "";
+    private String labelFit = "";
+    private String labelExpand = "";
+    private String labelCollapse = "";
 
     private boolean expanded;
     private boolean hideCompleted;
@@ -176,12 +181,32 @@ public final class CraftingTreeRenderer {
             return false;
         }
         searchCursor = (searchCursor + 1) % searchMatches.size();
+        refreshNextMatchLabel();
         int targetId = searchMatches.getInt(searchCursor);
         if (targetId >= 0 && targetId < nodes.length && visible[targetId]) {
             focusNode(targetId);
             return true;
         }
         return false;
+    }
+
+    private void refreshNextMatchLabel() {
+        if (searchMatches.isEmpty()) {
+            nextMatchLabel = "";
+            return;
+        }
+        int cur = searchCursor >= 0 ? searchCursor + 1 : 0;
+        nextMatchLabel = cur + "/" + searchMatches.size();
+    }
+
+    private void ensureToolbarLabels() {
+        if (!labelHideDone.isEmpty()) {
+            return;
+        }
+        labelHideDone = ExtendedLangs.CraftingTreeBtnHideDone.text().getString();
+        labelFit = ExtendedLangs.CraftingTreeBtnFit.text().getString();
+        labelExpand = ExtendedLangs.CraftingTreeBtnExpand.text().getString();
+        labelCollapse = ExtendedLangs.CraftingTreeBtnCollapse.text().getString();
     }
 
     public boolean hasJob() {
@@ -391,6 +416,12 @@ public final class CraftingTreeRenderer {
             }
         }
 
+        // When hideCompleted is enabled, keep any node that is active OR has an active descendant.
+        boolean[] keepForActive = null;
+        if (hideCompleted) {
+            keepForActive = computeActiveSubtreeMask(n);
+        }
+
         // Spanning-tree BFS respecting folded nodes and hideCompleted
         var spanChildren = new IntArrayList[n];
         for (int i = 0; i < n; i++) {
@@ -402,11 +433,13 @@ public final class CraftingTreeRenderer {
         }
 
         var queue = new IntArrayList(n);
+        var placedRoots = new IntArrayList(roots.size() + 2);
         for (int i = 0, rn = roots.size(); i < rn; i++) {
             int r = roots.getInt(i);
             if (depth[r] == -1) {
                 depth[r] = 0;
                 visible[r] = true;
+                placedRoots.add(r);
                 queue.add(r);
             }
         }
@@ -421,13 +454,45 @@ public final class CraftingTreeRenderer {
                 if (v < 0 || v >= n || depth[v] != -1) {
                     continue;
                 }
-                if (hideCompleted && isNodeCompleted(v)) {
+                if (keepForActive != null && !keepForActive[v]) {
                     continue;
                 }
                 depth[v] = depth[u] + 1;
                 visible[v] = true;
                 spanChildren[u].add(v);
                 queue.add(v);
+            }
+        }
+
+        // Include any disconnected nodes (e.g., partial legacy saves) so they are never silently dropped
+        for (int i = 0; i < n; i++) {
+            if (depth[i] != -1) {
+                continue;
+            }
+            if (keepForActive != null && !keepForActive[i]) {
+                continue;
+            }
+            depth[i] = 0;
+            visible[i] = true;
+            placedRoots.add(i);
+            queue.add(i);
+            while (head < queue.size()) {
+                int u = queue.getInt(head++);
+                if (collapsed[u]) {
+                    continue;
+                }
+                for (int v : nodes[u].childNodeIds()) {
+                    if (v < 0 || v >= n || depth[v] != -1) {
+                        continue;
+                    }
+                    if (keepForActive != null && !keepForActive[v]) {
+                        continue;
+                    }
+                    depth[v] = depth[u] + 1;
+                    visible[v] = true;
+                    spanChildren[u].add(v);
+                    queue.add(v);
+                }
             }
         }
 
@@ -450,16 +515,16 @@ public final class CraftingTreeRenderer {
         int strideX = CARD_WIDTH + H_GAP;
         int strideY = CARD_HEIGHT + V_GAP;
         int totalRootSlots = 0;
-        for (int i = 0, rn = roots.size(); i < rn; i++) {
-            totalRootSlots += subWidth[roots.getInt(i)];
+        for (int i = 0, rn = placedRoots.size(); i < rn; i++) {
+            totalRootSlots += subWidth[placedRoots.getInt(i)];
         }
         int cursorX = -(totalRootSlots * strideX - H_GAP) / 2;
 
         // Place subtrees top-down using an explicit stack
         var stackNode = new IntArrayList(n);
         var stackLeftX = new IntArrayList(n);
-        for (int i = 0, rn = roots.size(); i < rn; i++) {
-            int r = roots.getInt(i);
+        for (int i = 0, rn = placedRoots.size(); i < rn; i++) {
+            int r = placedRoots.getInt(i);
             int spanPx = subWidth[r] * strideX - H_GAP;
             stackNode.add(r);
             stackLeftX.add(cursorX);
@@ -486,10 +551,49 @@ public final class CraftingTreeRenderer {
         }
     }
 
+    /**
+     * Marks every node that is still active or can reach an active descendant (reverse BFS on parent edges).
+     */
+    private boolean[] computeActiveSubtreeMask(int n) {
+        var parents = new IntArrayList[n];
+        for (int i = 0; i < n; i++) {
+            parents[i] = new IntArrayList(1);
+        }
+        for (int u = 0; u < n; u++) {
+            for (int v : nodes[u].childNodeIds()) {
+                if (v >= 0 && v < n) {
+                    parents[v].add(u);
+                }
+            }
+        }
+        var keep = new boolean[n];
+        var q = new IntArrayList(n);
+        for (int i = 0; i < n; i++) {
+            if (!isNodeCompleted(i)) {
+                keep[i] = true;
+                q.add(i);
+            }
+        }
+        int h = 0;
+        while (h < q.size()) {
+            int cur = q.getInt(h++);
+            var ps = parents[cur];
+            for (int j = 0, pn = ps.size(); j < pn; j++) {
+                int p = ps.getInt(j);
+                if (!keep[p]) {
+                    keep[p] = true;
+                    q.add(p);
+                }
+            }
+        }
+        return keep;
+    }
+
     private void rebuildSearchMatches() {
         searchMatches.clear();
         searchCursor = -1;
         if (searchTerm.isEmpty()) {
+            nextMatchLabel = "";
             return;
         }
         for (int i = 0; i < nodes.length; i++) {
@@ -497,6 +601,7 @@ public final class CraftingTreeRenderer {
                 searchMatches.add(i);
             }
         }
+        refreshNextMatchLabel();
     }
 
     public void fitToView() {
@@ -724,7 +829,8 @@ public final class CraftingTreeRenderer {
         }
 
         // Hit-test visible nodes in world space (skip if hovering toolbar)
-        boolean overToolbar = mouseY >= btnY && mouseY < btnY + BTN_H && mouseX >= btnHideX - 4;
+        int toolbarLeft = btnNextW > 0 ? btnNextX : btnHideX;
+        boolean overToolbar = mouseY >= btnY && mouseY < btnY + BTN_H && mouseX >= toolbarLeft - 4;
         if (isInside(mouseX, mouseY) && !overToolbar) {
             float worldX = (mouseX - absX - panX) / zoom;
             float worldY = (mouseY - absY - panY) / zoom;
@@ -876,10 +982,8 @@ public final class CraftingTreeRenderer {
 
     private void drawToolbar(GuiGraphics g, Font font, int absX, int absY, int drawX, int drawY, int vw, int mouseX,
             int mouseY) {
-        String expandTxt = (expanded ? ExtendedLangs.CraftingTreeBtnCollapse : ExtendedLangs.CraftingTreeBtnExpand)
-                .text().getString();
-        String fitTxt = ExtendedLangs.CraftingTreeBtnFit.text().getString();
-        String hideTxt = ExtendedLangs.CraftingTreeBtnHideDone.text().getString();
+        ensureToolbarLabels();
+        String expandTxt = expanded ? labelCollapse : labelExpand;
 
         btnY = absY + 3;
         int drawBtnY = drawY + 3;
@@ -889,22 +993,20 @@ public final class CraftingTreeRenderer {
         drawMiniButton(g, font, drawX + (btnExpandX - absX), drawBtnY, btnExpandW, expandTxt, expanded,
                 isOver(mouseX, mouseY, btnExpandX, btnY, btnExpandW, BTN_H));
 
-        btnFitW = font.width(fitTxt) + 6;
+        btnFitW = font.width(labelFit) + 6;
         btnFitX = btnExpandX - btnFitW - BTN_GAP;
-        drawMiniButton(g, font, drawX + (btnFitX - absX), drawBtnY, btnFitW, fitTxt, false,
+        drawMiniButton(g, font, drawX + (btnFitX - absX), drawBtnY, btnFitW, labelFit, false,
                 isOver(mouseX, mouseY, btnFitX, btnY, btnFitW, BTN_H));
 
-        btnHideW = font.width(hideTxt) + 6;
+        btnHideW = font.width(labelHideDone) + 6;
         btnHideX = btnFitX - btnHideW - BTN_GAP;
-        drawMiniButton(g, font, drawX + (btnHideX - absX), drawBtnY, btnHideW, hideTxt, hideCompleted,
+        drawMiniButton(g, font, drawX + (btnHideX - absX), drawBtnY, btnHideW, labelHideDone, hideCompleted,
                 isOver(mouseX, mouseY, btnHideX, btnY, btnHideW, BTN_H));
 
-        if (!searchMatches.isEmpty()) {
-            int cur = searchCursor >= 0 ? searchCursor + 1 : 0;
-            String nextTxt = cur + "/" + searchMatches.size();
-            btnNextW = font.width(nextTxt) + 6;
+        if (!nextMatchLabel.isEmpty()) {
+            btnNextW = font.width(nextMatchLabel) + 6;
             btnNextX = btnHideX - btnNextW - BTN_GAP;
-            drawMiniButton(g, font, drawX + (btnNextX - absX), drawBtnY, btnNextW, nextTxt, true,
+            drawMiniButton(g, font, drawX + (btnNextX - absX), drawBtnY, btnNextW, nextMatchLabel, true,
                     isOver(mouseX, mouseY, btnNextX, btnY, btnNextW, BTN_H));
         } else {
             btnNextW = 0;

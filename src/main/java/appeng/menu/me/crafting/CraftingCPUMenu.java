@@ -95,6 +95,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
     private long lastTreeVersion = Long.MIN_VALUE;
     private long[] lastTreeRemaining = new long[0];
     private long[] lastTreeSubmitted = new long[0];
+    private AEKey[] lastTreeNodeOutputs = new AEKey[0];
     @SuppressWarnings("unchecked")
     private ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] lastTreeMachines = new ObjectArrayList[0];
     private long[] scratchTreeRemaining = new long[0];
@@ -234,6 +235,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
         this.lastTreeVersion = Long.MIN_VALUE;
         this.lastTreeRemaining = new long[0];
         this.lastTreeSubmitted = new long[0];
+        this.lastTreeNodeOutputs = new AEKey[0];
         @SuppressWarnings("unchecked")
         ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] emptyMachines = new ObjectArrayList[0];
         this.lastTreeMachines = emptyMachines;
@@ -303,6 +305,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
             int count = snapshot.nodes.size();
             this.lastTreeRemaining = new long[count];
             this.lastTreeSubmitted = new long[count];
+            this.lastTreeNodeOutputs = new AEKey[count];
             @SuppressWarnings("unchecked")
             ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] machinesArr = new ObjectArrayList[count];
             this.lastTreeMachines = machinesArr;
@@ -310,6 +313,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
                 var node = snapshot.nodes.get(i);
                 this.lastTreeRemaining[i] = node.remainingExecutions();
                 this.lastTreeSubmitted[i] = node.submittedExecutions();
+                this.lastTreeNodeOutputs[i] = node.primaryOutput();
                 this.lastTreeMachines[i] = node.machines();
             }
             this.lastTreeWaiting.clear();
@@ -326,22 +330,27 @@ public class CraftingCPUMenu extends AEBaseMenu {
 
         long version = provider.getTreeVersion();
         boolean versionChanged = version != this.lastTreeVersion;
-        boolean pollMachines = false;
-        if (!versionChanged) {
-            if (this.treeMachinePollCooldown > 0) {
-                this.treeMachinePollCooldown--;
-                return;
-            }
-            this.treeMachinePollCooldown = TREE_MACHINE_POLL_TICKS;
-            pollMachines = true;
-        } else {
+        boolean doVersionSync = false;
+        if (versionChanged) {
             if (this.treeSyncCooldown > 0) {
                 this.treeSyncCooldown--;
-                return;
+            } else {
+                this.treeSyncCooldown = TREE_SYNC_INTERVAL_TICKS;
+                this.lastTreeVersion = version;
+                doVersionSync = true;
             }
-            this.treeSyncCooldown = TREE_SYNC_INTERVAL_TICKS;
+        }
+
+        boolean doMachinePoll = false;
+        if (this.treeMachinePollCooldown > 0) {
+            this.treeMachinePollCooldown--;
+        } else {
             this.treeMachinePollCooldown = TREE_MACHINE_POLL_TICKS;
-            this.lastTreeVersion = version;
+            doMachinePoll = true;
+        }
+
+        if (!doVersionSync && !doMachinePoll) {
+            return;
         }
 
         int nodeCount = this.lastTreeRemaining.length;
@@ -358,7 +367,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
         var machineUpdates = new ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>>();
         var waitingUpdates = new ObjectArrayList<CraftingTreeSnapshot.WaitingEntry>();
 
-        if (versionChanged) {
+        if (doVersionSync) {
             if (this.scratchTreeRemaining.length < nodeCount) {
                 this.scratchTreeRemaining = new long[nodeCount];
                 this.scratchTreeSubmitted = new long[nodeCount];
@@ -402,9 +411,18 @@ public class CraftingCPUMenu extends AEBaseMenu {
                 this.lastTreeWaiting.clear();
                 this.scratchTreeWaiting.fastForEach(this.lastTreeWaiting::set);
             }
-        } else if (pollMachines) {
+        }
+
+        if (doMachinePoll) {
             for (int i = 0; i < nodeCount; i++) {
                 if (this.lastTreeSubmitted[i] <= 0) {
+                    continue;
+                }
+                if (this.lastTreeRemaining[i] <= 0
+                        && this.lastTreeWaiting.getAmount(this.lastTreeNodeOutputs[i]) <= 0) {
+                    continue;
+                }
+                if (machineNodeIds.contains(i)) {
                     continue;
                 }
                 var fresh = provider.getNodeMachines(i);
