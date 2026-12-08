@@ -67,6 +67,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
     private static final String ACTION_SET_TREE_VIEW = "setTreeView";
     private static final String ACTION_HIGHLIGHT_TREE_TARGET = "highlightTreeTarget";
     private static final int TREE_SYNC_INTERVAL_TICKS = 4;
+    private static final int TREE_MACHINE_POLL_TICKS = 10;
 
     public static final MenuType<CraftingCPUMenu> TYPE = MenuTypeBuilder
             .create(CraftingCPUMenu::new, CraftingBlockEntity.class)
@@ -88,11 +89,14 @@ public class CraftingCPUMenu extends AEBaseMenu {
     private boolean treeViewActive = false;
     private boolean forceTreeFullSync = false;
     private int treeSyncCooldown = 0;
+    private int treeMachinePollCooldown = 0;
     @Nullable
     private UUID lastTreeJobId = null;
     private long lastTreeVersion = Long.MIN_VALUE;
     private long[] lastTreeRemaining = new long[0];
     private long[] lastTreeSubmitted = new long[0];
+    @SuppressWarnings("unchecked")
+    private ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] lastTreeMachines = new ObjectArrayList[0];
     private long[] scratchTreeRemaining = new long[0];
     private long[] scratchTreeSubmitted = new long[0];
     private final AEKeyLongMap<AEKey> lastTreeWaiting = new AEKeyLongMap<>();
@@ -225,10 +229,14 @@ public class CraftingCPUMenu extends AEBaseMenu {
     private void resetTreeSyncState() {
         this.forceTreeFullSync = false;
         this.treeSyncCooldown = 0;
+        this.treeMachinePollCooldown = 0;
         this.lastTreeJobId = null;
         this.lastTreeVersion = Long.MIN_VALUE;
         this.lastTreeRemaining = new long[0];
         this.lastTreeSubmitted = new long[0];
+        @SuppressWarnings("unchecked")
+        ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] emptyMachines = new ObjectArrayList[0];
+        this.lastTreeMachines = emptyMachines;
         this.lastTreeWaiting.clear();
         this.scratchTreeWaiting.clear();
     }
@@ -287,6 +295,7 @@ public class CraftingCPUMenu extends AEBaseMenu {
         if (this.forceTreeFullSync || jobChanged) {
             this.forceTreeFullSync = false;
             this.treeSyncCooldown = TREE_SYNC_INTERVAL_TICKS;
+            this.treeMachinePollCooldown = TREE_MACHINE_POLL_TICKS;
             CraftingTreeSnapshot snapshot = provider.createSnapshot();
             this.lastTreeJobId = snapshot.jobId;
             this.lastTreeVersion = provider.getTreeVersion();
@@ -294,10 +303,14 @@ public class CraftingCPUMenu extends AEBaseMenu {
             int count = snapshot.nodes.size();
             this.lastTreeRemaining = new long[count];
             this.lastTreeSubmitted = new long[count];
+            @SuppressWarnings("unchecked")
+            ObjectArrayList<CraftingTreeSnapshot.MachineChip>[] machinesArr = new ObjectArrayList[count];
+            this.lastTreeMachines = machinesArr;
             for (int i = 0; i < count; i++) {
                 var node = snapshot.nodes.get(i);
                 this.lastTreeRemaining[i] = node.remainingExecutions();
                 this.lastTreeSubmitted[i] = node.submittedExecutions();
+                this.lastTreeMachines[i] = node.machines();
             }
             this.lastTreeWaiting.clear();
             for (int i = 0, n = snapshot.waiting.size(); i < n; i++) {
@@ -312,15 +325,24 @@ public class CraftingCPUMenu extends AEBaseMenu {
         }
 
         long version = provider.getTreeVersion();
-        if (version == this.lastTreeVersion) {
-            return;
+        boolean versionChanged = version != this.lastTreeVersion;
+        boolean pollMachines = false;
+        if (!versionChanged) {
+            if (this.treeMachinePollCooldown > 0) {
+                this.treeMachinePollCooldown--;
+                return;
+            }
+            this.treeMachinePollCooldown = TREE_MACHINE_POLL_TICKS;
+            pollMachines = true;
+        } else {
+            if (this.treeSyncCooldown > 0) {
+                this.treeSyncCooldown--;
+                return;
+            }
+            this.treeSyncCooldown = TREE_SYNC_INTERVAL_TICKS;
+            this.treeMachinePollCooldown = TREE_MACHINE_POLL_TICKS;
+            this.lastTreeVersion = version;
         }
-        if (this.treeSyncCooldown > 0) {
-            this.treeSyncCooldown--;
-            return;
-        }
-        this.treeSyncCooldown = TREE_SYNC_INTERVAL_TICKS;
-        this.lastTreeVersion = version;
 
         int nodeCount = this.lastTreeRemaining.length;
         if (provider.getSyncedNodeCount() != nodeCount) {
@@ -329,52 +351,69 @@ public class CraftingCPUMenu extends AEBaseMenu {
             return;
         }
 
-        if (this.scratchTreeRemaining.length < nodeCount) {
-            this.scratchTreeRemaining = new long[nodeCount];
-            this.scratchTreeSubmitted = new long[nodeCount];
-        }
-        provider.copyNodeCounts(this.scratchTreeRemaining, this.scratchTreeSubmitted);
-
         var changedIds = new IntArrayList();
         var changedRem = new LongArrayList();
         var changedSub = new LongArrayList();
         var machineNodeIds = new IntArrayList();
         var machineUpdates = new ObjectArrayList<ObjectArrayList<CraftingTreeSnapshot.MachineChip>>();
-        for (int i = 0; i < nodeCount; i++) {
-            long rem = this.scratchTreeRemaining[i];
-            long sub = this.scratchTreeSubmitted[i];
-            boolean subChanged = sub != this.lastTreeSubmitted[i];
-            if (rem != this.lastTreeRemaining[i] || subChanged) {
-                this.lastTreeRemaining[i] = rem;
-                this.lastTreeSubmitted[i] = sub;
-                changedIds.add(i);
-                changedRem.add(rem);
-                changedSub.add(sub);
-                if (subChanged) {
-                    machineNodeIds.add(i);
-                    machineUpdates.add(provider.getNodeMachines(i));
+        var waitingUpdates = new ObjectArrayList<CraftingTreeSnapshot.WaitingEntry>();
+
+        if (versionChanged) {
+            if (this.scratchTreeRemaining.length < nodeCount) {
+                this.scratchTreeRemaining = new long[nodeCount];
+                this.scratchTreeSubmitted = new long[nodeCount];
+            }
+            provider.copyNodeCounts(this.scratchTreeRemaining, this.scratchTreeSubmitted);
+
+            for (int i = 0; i < nodeCount; i++) {
+                long rem = this.scratchTreeRemaining[i];
+                long sub = this.scratchTreeSubmitted[i];
+                boolean subChanged = sub != this.lastTreeSubmitted[i];
+                if (rem != this.lastTreeRemaining[i] || subChanged) {
+                    this.lastTreeRemaining[i] = rem;
+                    this.lastTreeSubmitted[i] = sub;
+                    changedIds.add(i);
+                    changedRem.add(rem);
+                    changedSub.add(sub);
+                    if (subChanged) {
+                        var fresh = provider.getNodeMachines(i);
+                        this.lastTreeMachines[i] = fresh;
+                        machineNodeIds.add(i);
+                        machineUpdates.add(fresh);
+                    }
                 }
             }
-        }
 
-        this.scratchTreeWaiting.clear();
-        provider.forEachWaiting(this.scratchTreeWaiting::set);
+            this.scratchTreeWaiting.clear();
+            provider.forEachWaiting(this.scratchTreeWaiting::set);
 
-        var waitingUpdates = new ObjectArrayList<CraftingTreeSnapshot.WaitingEntry>();
-        this.scratchTreeWaiting.fastForEach((key, amount) -> {
-            if (this.lastTreeWaiting.getAmount(key) != amount) {
-                waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(key, amount));
+            this.scratchTreeWaiting.fastForEach((key, amount) -> {
+                if (this.lastTreeWaiting.getAmount(key) != amount) {
+                    waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(key, amount));
+                }
+            });
+            this.lastTreeWaiting.fastForEach((key, oldAmount) -> {
+                if (oldAmount > 0 && this.scratchTreeWaiting.getAmount(key) <= 0) {
+                    waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(key, 0));
+                }
+            });
+
+            if (!waitingUpdates.isEmpty()) {
+                this.lastTreeWaiting.clear();
+                this.scratchTreeWaiting.fastForEach(this.lastTreeWaiting::set);
             }
-        });
-        this.lastTreeWaiting.fastForEach((key, oldAmount) -> {
-            if (oldAmount > 0 && this.scratchTreeWaiting.getAmount(key) <= 0) {
-                waitingUpdates.add(new CraftingTreeSnapshot.WaitingEntry(key, 0));
+        } else if (pollMachines) {
+            for (int i = 0; i < nodeCount; i++) {
+                if (this.lastTreeSubmitted[i] <= 0) {
+                    continue;
+                }
+                var fresh = provider.getNodeMachines(i);
+                if (!fresh.equals(this.lastTreeMachines[i])) {
+                    this.lastTreeMachines[i] = fresh;
+                    machineNodeIds.add(i);
+                    machineUpdates.add(fresh);
+                }
             }
-        });
-
-        if (!waitingUpdates.isEmpty()) {
-            this.lastTreeWaiting.clear();
-            this.scratchTreeWaiting.fastForEach(this.lastTreeWaiting::set);
         }
 
         if (!changedIds.isEmpty() || !waitingUpdates.isEmpty() || !machineNodeIds.isEmpty()) {

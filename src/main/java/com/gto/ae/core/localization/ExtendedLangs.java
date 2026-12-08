@@ -212,7 +212,15 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     CraftingTreeShortQueued("排:%s", "Q:%s"),
     CraftingTreeShortSubmitted("发:%s", "S:%s"),
     CraftingTreeShortWaiting("等:%s", "W:%s"),
-    CraftingTreeShortDone("完成", "OK");
+    CraftingTreeShortDone("完成", "OK"),
+    CraftingTreeBtnHideDone("隐完", "Active"),
+    CraftingTreeBtnFit("适配", "Fit"),
+    CraftingTreeBtnExpand("展开", "Expand"),
+    CraftingTreeBtnCollapse("收起", "Shrink"),
+    CraftingTreeMachineWorking("运行中（%s%%）", "Working (%s%%)"),
+    CraftingTreeMachineIdle("空闲", "Idle"),
+    CraftingTreeMachineProblem("异常 / 等待", "Problem / Waiting"),
+    CraftingTreeCollapseHint("双击或中键折叠/展开子树", "Double/middle-click to fold/unfold subtree");
 
     private final String enText;
     private final String cnText;

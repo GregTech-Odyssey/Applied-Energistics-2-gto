@@ -30,6 +30,11 @@ public final class CraftingTreeSnapshot {
     public static final byte KIND_PROVIDER = 0;
     public static final byte KIND_MACHINE = 1;
 
+    public static final byte STATUS_UNKNOWN = 0;
+    public static final byte STATUS_WORKING = 1;
+    public static final byte STATUS_IDLE = 2;
+    public static final byte STATUS_PROBLEM = 3;
+
     private static final int[] EMPTY_INTS = new int[0];
     public static final ObjectArrayList<MachineChip> EMPTY_MACHINES = new ObjectArrayList<>(0);
 
@@ -187,6 +192,12 @@ public final class CraftingTreeSnapshot {
             buf.writeComponent(chip.displayName);
             buf.writeByte(chip.targetKind);
             buf.writeVarLong(chip.submittedExecutions);
+            buf.writeShort(chip.progress < 0f ? -1 : Math.min(1000, Math.round(chip.progress * 1000f)));
+            buf.writeByte(chip.machineStatus);
+            buf.writeBoolean(chip.statusText != null);
+            if (chip.statusText != null) {
+                buf.writeComponent(chip.statusText);
+            }
         }
     }
 
@@ -203,7 +214,11 @@ public final class CraftingTreeSnapshot {
             var name = buf.readComponent();
             byte kind = buf.readByte();
             long submitted = buf.readVarLong();
-            list.add(new MachineChip(pos, icon, name, kind, submitted));
+            short rawProg = buf.readShort();
+            float progress = rawProg < 0 ? -1f : rawProg / 1000f;
+            byte status = buf.readByte();
+            var statusText = buf.readBoolean() ? buf.readComponent() : null;
+            list.add(new MachineChip(pos, icon, name, kind, submitted, progress, status, statusText));
         }
         return list;
     }
@@ -224,7 +239,10 @@ public final class CraftingTreeSnapshot {
             @Nullable AEKey icon,
             Component displayName,
             byte targetKind,
-            long submittedExecutions) {
+            long submittedExecutions,
+            float progress,
+            byte machineStatus,
+            @Nullable Component statusText) {
     }
 
     public record WaitingEntry(AEKey what, long amount) {

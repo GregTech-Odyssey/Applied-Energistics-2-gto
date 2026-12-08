@@ -173,6 +173,9 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
     private void setTreeMode(boolean active) {
         this.treeMode = active;
+        if (!active) {
+            this.treeRenderer.setExpanded(false);
+        }
         this.treeModeButton.setState(active);
         this.scrollbar.setVisible(!active);
         this.menu.setTreeViewActive(active);
@@ -275,15 +278,23 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
         this.cancel.active = !getVisualEntries().isEmpty();
 
         super.render(guiGraphics, mouseX, mouseY, btn);
+
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            this.treeRenderer.render(guiGraphics, mouseX, mouseY, true);
+            var lines = this.treeRenderer.getTooltip(mouseX, mouseY);
+            if (lines != null && !lines.isEmpty()) {
+                drawTooltipWithHeader(guiGraphics, mouseX, mouseY, lines);
+            }
+        }
     }
 
     @Override
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX, int mouseY) {
         super.drawFG(guiGraphics, offsetX, offsetY, mouseX, mouseY);
 
-        if (treeMode) {
-            this.treeRenderer.render(guiGraphics, mouseX, mouseY);
-        } else if (status != null) {
+        if (treeMode && !this.treeRenderer.isExpanded()) {
+            this.treeRenderer.render(guiGraphics, mouseX, mouseY, false);
+        } else if (!treeMode && status != null) {
             this.table.render(guiGraphics, mouseX, mouseY, materialSearch.filter(status.getEntries()),
                     scrollbar.getCurrentScroll());
         }
@@ -291,6 +302,9 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
     @Override
     protected void renderTooltip(GuiGraphics guiGraphics, int x, int y) {
+        if (treeMode && this.treeRenderer.isExpanded()) {
+            return;
+        }
         if (treeMode) {
             var lines = this.treeRenderer.getTooltip(x, y);
             if (lines != null && !lines.isEmpty()) {
@@ -303,9 +317,25 @@ public class CraftingCPUScreen<T extends CraftingCPUMenu> extends AEBaseScreen<T
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (!searchField.isFocused() && keyCode == GLFW.GLFW_KEY_G) {
-            setTreeMode(!treeMode);
+        if (treeMode && this.treeRenderer.isExpanded() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            this.treeRenderer.setExpanded(false);
             return true;
+        }
+        if (treeMode && searchField.isFocused()
+                && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+            if (this.treeRenderer.jumpToNextSearchMatch()) {
+                return true;
+            }
+        }
+        if (!searchField.isFocused()) {
+            if (keyCode == GLFW.GLFW_KEY_G) {
+                setTreeMode(!treeMode);
+                return true;
+            }
+            if (treeMode && keyCode == GLFW.GLFW_KEY_F) {
+                this.treeRenderer.setExpanded(!this.treeRenderer.isExpanded());
+                return true;
+            }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
