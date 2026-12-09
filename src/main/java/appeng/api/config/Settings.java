@@ -29,6 +29,8 @@ import java.util.Map;
 
 import com.google.common.base.Preconditions;
 
+import org.jetbrains.annotations.Nullable;
+
 public final class Settings {
     private static final Map<String, Setting<?>> SETTINGS = new HashMap<>();
 
@@ -97,8 +99,13 @@ public final class Settings {
 
     public static final Setting<YesNo> INSCRIBER_BUFFER_SIZE = register("inscriber_buffer_size", YesNo.NO, YesNo.YES);
 
+    @Nullable
+    public static Setting<?> get(String name) {
+        return SETTINGS.get(name);
+    }
+
     public static Setting<?> getOrThrow(String name) {
-        var setting = SETTINGS.get(name);
+        var setting = get(name);
         if (setting == null) {
             throw new IllegalArgumentException("Unknown setting '" + name + "'");
         }

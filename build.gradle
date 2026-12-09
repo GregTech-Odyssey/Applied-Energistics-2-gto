@@ -460,6 +460,9 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
     options.compilerArgs << "-Xlint:-deprecation" << "-Xlint:-removal"
 }
+tasks.named('compileJava') {
+    dependsOn tasks.named('spotlessApply')
+}
 
 publishing {
     publications {
