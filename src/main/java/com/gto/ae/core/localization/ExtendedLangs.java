@@ -67,6 +67,12 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
 
     ExpandToggleButton("展开设置", "Expand Settings"),
     CollapseToggleButton("收起设置", "Collapse Settings"),
+    MemoryCardSavedSettings("来自「%s」的设置：", "Settings from “%s”:"),
+    MemoryCardNoSavedSettings("未保存设置", "No settings saved"),
+    MemoryCardSettingLine("%s：%s", "%s: %s"),
+    MemoryCardMorePatterns("…另有 %s 项", "… %s more"),
+    MemoryCardSettingEnabled("启用", "Enabled"),
+    MemoryCardSettingDisabled("禁用", "Disabled"),
 
     NoPatternCurrently("当前ME网络中没有存储空白样板", "No blank pattern is currently stored in the ME network"),
     ShiftEncodingDesc("[Shift + 左击] 将样板编码后存入背包", "[Shift + Click] Encode pattern and put it into inventory"),

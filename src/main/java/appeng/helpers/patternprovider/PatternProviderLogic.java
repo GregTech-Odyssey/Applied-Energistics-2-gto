@@ -83,6 +83,7 @@ public class PatternProviderLogic implements InternalInventoryHost, ICraftingPro
     private static final Logger LOGGER = LoggerFactory.getLogger(PatternProviderLogic.class);
 
     public static final String NBT_MEMORY_CARD_PATTERNS = "patterns";
+    public static final String NBT_MEMORY_CARD_PATTERN_CAPACITY = "patternCapacity";
     public static final String NBT_UNLOCK_EVENT = "unlockEvent";
     public static final String NBT_UNLOCK_STACK = "unlockStack";
     public static final String NBT_PRIORITY = "priority";
@@ -585,6 +586,7 @@ public class PatternProviderLogic implements InternalInventoryHost, ICraftingPro
 
     public void exportSettings(CompoundTag output) {
         patternInventory.writeToNBT(output, NBT_MEMORY_CARD_PATTERNS);
+        output.putInt(NBT_MEMORY_CARD_PATTERN_CAPACITY, patternInventory.size());
     }
 
     public void importSettings(CompoundTag input, @Nullable Player player) {
