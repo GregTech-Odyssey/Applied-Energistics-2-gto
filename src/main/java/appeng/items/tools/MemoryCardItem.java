@@ -87,7 +87,7 @@ import com.gto.ae.core.localization.ExtendedLangs;
 
 public class MemoryCardItem extends AEBaseItem implements IMemoryCard, DyeableLeatherItem {
 
-    private static final int DEFAULT_BASE_COLOR = 0xDDDDDD;
+    private static final int DEFAULT_BASE_COLOR = 0x9cd3ff;
     private static final String BLANK_SETTINGS_NAME = GuiText.Blank.getTranslationKey();
     private static final String SAVED_SETTINGS_TOOLTIP = ExtendedLangs.MemoryCardSavedSettings.getTranslationKey();
     private static final Component NO_SAVED_SETTINGS_TOOLTIP = ExtendedLangs.MemoryCardNoSavedSettings.text();
