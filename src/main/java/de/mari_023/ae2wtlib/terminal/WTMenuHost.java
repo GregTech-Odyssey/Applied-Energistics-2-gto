@@ -104,11 +104,11 @@ public abstract class WTMenuHost extends WirelessTerminalMenuHost
 
     public boolean isQuantumLinked() {
         targetGrid = refreshSignalGrid();
-        if (upgradeInventory.getInstalledUpgrades(AE2wtlib.QUANTUM_BRIDGE_CARD) <= 0) {
+        long frequency = ItemWT.getQEFrequency(getItemStack(), singularityInventory);
+        if (frequency == 0) {
             quantumBridge = null;
             return false;
         }
-        long frequency = ItemWT.getQEFrequency(getItemStack(), singularityInventory);
         if (quantumBridge == null) {
             quantumBridge = ItemWT.getQuantumBridge(getItemStack(), getPlayer().level(), singularityInventory,
                     upgradeInventory);

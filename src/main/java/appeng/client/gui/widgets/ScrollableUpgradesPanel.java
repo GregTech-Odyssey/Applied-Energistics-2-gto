@@ -277,7 +277,10 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
 
     @Override
     public boolean onMouseUp(Point mousePos, int button) {
-        return scrollbar.onMouseUp(mousePos, button);
+        if (scrollbar.isVisible()) {
+            return scrollbar.onMouseUp(mousePos, button);
+        }
+        return false;
     }
 
     @Override

@@ -11,7 +11,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.data.CachedOutput;
 import net.minecraft.data.DataGenerator;
 import net.minecraft.data.DataProvider;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 import appeng.api.config.PowerUnits;
@@ -95,11 +94,6 @@ public class LocalizationProvider implements IAE2DataProvider {
         for (var enumConstant : localizedEnum.getEnumConstants()) {
             add(enumConstant.getTranslationKey(), enumConstant.getEnglishText());
         }
-    }
-
-    public Component component(String key, String text) {
-        add(key, text);
-        return Component.translatable(key);
     }
 
     public void add(String key, String text) {

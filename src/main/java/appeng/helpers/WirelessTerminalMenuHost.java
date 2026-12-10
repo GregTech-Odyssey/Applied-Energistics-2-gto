@@ -192,7 +192,7 @@ public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableT
             return false;
         }
         if (super.onBroadcastChanges(menu) && checkWirelessRange(menu)) {
-            return drainPower();
+            drainPower();
         }
         return true;
     }
