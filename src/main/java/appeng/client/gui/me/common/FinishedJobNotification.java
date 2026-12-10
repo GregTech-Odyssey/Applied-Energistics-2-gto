@@ -1,7 +1,7 @@
 package appeng.client.gui.me.common;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.time.DurationFormatUtils;
@@ -21,8 +21,9 @@ final class FinishedJobNotification {
     }
 
     static Component create(AEKey what, long amount, long elapsedTimeNanos) {
+        // A positive int divisor needs at most 30 decimal places for a terminating quotient.
         var units = BigDecimal.valueOf(amount).divide(BigDecimal.valueOf(what.getAmountPerUnit()),
-                MathContext.DECIMAL64);
+                Integer.SIZE - 2, RoundingMode.HALF_UP);
         var unitSymbol = what.getType().getUnitSymbol();
         var suffix = unitSymbol != null ? " " + unitSymbol : "";
         var exactAmount = units.stripTrailingZeros().toPlainString() + suffix;

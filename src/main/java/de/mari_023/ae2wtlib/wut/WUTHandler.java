@@ -34,7 +34,7 @@ import appeng.menu.locator.MenuLocators;
  * register new terminals.
  */
 public class WUTHandler {
-    private static final int FIXED_UPGRADE_CARD_COUNT = 3;
+    private static final int FIXED_UPGRADE_CARD_COUNT = 5;
     private static final Object2ObjectOpenHashMap<String, String> TERMINAL_HOTKEYS = new Object2ObjectOpenHashMap<>();
 
     /**
@@ -294,11 +294,6 @@ public class WUTHandler {
         addTerminal(name, open, WTMenuHostFactory, menuType, item, "item.ae2wtlib.wireless_" + name + "_terminal");
     }
 
-    /**
-     * Calculates the Maximum UpgradeCardCount based on the known terminals. Each terminal adds two upgrade slots.
-     *
-     * @return The maximum amount of upgrades a Universal Terminal can have
-     */
     public static int getUpgradeCardCount() {
         return FIXED_UPGRADE_CARD_COUNT;
     }
