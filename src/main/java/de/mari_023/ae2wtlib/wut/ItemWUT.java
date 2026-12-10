@@ -32,7 +32,6 @@ import appeng.core.definitions.AEItems;
 import appeng.menu.locator.MenuLocator;
 
 public class ItemWUT extends ItemWT implements ICurioItem {
-    private static final int FIXED_UPGRADE_SLOTS = 3;
     private static final boolean SINGLE_CURIO_TICK = Boolean.parseBoolean(
             System.getProperty("gtocore.wut.singleCurioTick", "true"));
 
@@ -83,8 +82,7 @@ public class ItemWUT extends ItemWT implements ICurioItem {
 
     @Override
     public IUpgradeInventory getUpgrades(ItemStack stack) {
-        // 固定 3 个升级槽位，避免合并多个终端后升级栏无限拉长。
-        return UpgradeInventories.forItem(stack, FIXED_UPGRADE_SLOTS, this::onUpgradesChanged);
+        return UpgradeInventories.forItem(stack, WUTHandler.getUpgradeCardCount(), this::onUpgradesChanged);
     }
 
     public void onUpgradesChanged(ItemStack stack, IUpgradeInventory upgrades) {
