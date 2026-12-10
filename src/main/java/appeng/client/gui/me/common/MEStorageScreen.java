@@ -19,9 +19,13 @@
 package appeng.client.gui.me.common;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+
+import com.ultramega.ae2insertexportcard.AE2InsertExportCard;
+import com.ultramega.ae2insertexportcard.registry.ModItems;
+import com.ultramega.ae2insertexportcard.screen.UpgradeItemButton;
+import com.ultramega.ae2insertexportcard.util.UpgradeType;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -30,10 +34,13 @@ import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+
+import de.mari_023.ae2wtlib.AE2wtlibSlotSemantics;
 
 import appeng.api.config.ActionItems;
 import appeng.api.config.Setting;
@@ -55,17 +62,19 @@ import appeng.client.gui.style.TerminalStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.ActionButton;
 import appeng.client.gui.widgets.ISortSource;
+import appeng.client.gui.widgets.ScrollableUpgradesPanel;
 import appeng.client.gui.widgets.Scrollbar;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.client.gui.widgets.TabButton;
 import appeng.client.gui.widgets.ToggleButton;
 import appeng.client.gui.widgets.ToolboxPanel;
-import appeng.client.gui.widgets.UpgradesPanel;
 import appeng.core.AEConfig;
+import appeng.core.definitions.AEItems;
 import appeng.core.localization.GuiText;
 import appeng.core.sync.network.NetworkHandler;
 import appeng.core.sync.packets.ConfigValuePacket;
 import appeng.core.sync.packets.SwitchGuisPacket;
+import appeng.helpers.WirelessTerminalMenuHost;
 import appeng.integration.abstraction.ItemListMod;
 import appeng.items.storage.ViewCellItem;
 import appeng.menu.SlotSemantics;
@@ -102,6 +111,15 @@ public class MEStorageScreen<C extends MEStorageMenu>
     private final SettingToggleButton<SortDir> sortDirToggle;
     private final ToggleButton manualPinnedRowToggle;
     private final ToggleButton freezeUpdatesToggle;
+    private static final ResourceLocation INSERT_CARD_TEXTURE = new ResourceLocation(AE2InsertExportCard.MOD_ID,
+            "textures/item/insert_card.png");
+    private static final ResourceLocation EXPORT_CARD_TEXTURE = new ResourceLocation(AE2InsertExportCard.MOD_ID,
+            "textures/item/export_card.png");
+
+    @Nullable
+    private UpgradeItemButton insertCardButton;
+    @Nullable
+    private UpgradeItemButton exportCardButton;
     private int currentMouseX = 0;
     private int currentMouseY = 0;
     private final Scrollbar scrollbar;
@@ -119,7 +137,7 @@ public class MEStorageScreen<C extends MEStorageMenu>
         this.searchField = widgets.addTextField("search");
         this.searchField.setPlaceholder(GuiText.SearchPlaceholder.text());
 
-        this.scrollbar = widgets.addScrollBar("scrollbar");
+        this.scrollbar = widgets.addScrollBar("scrollbar", Scrollbar.BIG);
         this.repo = new Repo(scrollbar, this);
         this.repo.setShowManualPinnedRow(config.isShowManualPinnedRow());
         menu.setClientRepo(this.repo);
@@ -136,15 +154,32 @@ public class MEStorageScreen<C extends MEStorageMenu>
 
         List<Slot> viewCellSlots = menu.getSlots(SlotSemantics.VIEW_CELL);
         this.supportsViewCells = !viewCellSlots.isEmpty();
+
+        List<ScrollableUpgradesPanel.SlotGroup> sideGroups = new ArrayList<>(3);
+        List<Slot> upgradeSlots = menu.getSlots(SlotSemantics.UPGRADE);
+        if (!upgradeSlots.isEmpty()) {
+            sideGroups.add(ScrollableUpgradesPanel.SlotGroup.ofUpgrades(upgradeSlots, menu.getHost()));
+        }
+        List<Slot> singularitySlots = menu.getSlots(AE2wtlibSlotSemantics.SINGULARITY);
+        if (!singularitySlots.isEmpty()) {
+            sideGroups.add(new ScrollableUpgradesPanel.SlotGroup(
+                    singularitySlots,
+                    ScrollableUpgradesPanel.constantTooltip(
+                            AEItems.QUANTUM_ENTANGLED_SINGULARITY.asItem().getDescription())));
+        }
         if (this.supportsViewCells) {
-            List<Component> tooltip = Collections.singletonList(GuiText.TerminalViewCellsTooltip.text());
-            this.widgets.add("viewCells", new UpgradesPanel(viewCellSlots, () -> tooltip));
+            sideGroups.add(new ScrollableUpgradesPanel.SlotGroup(
+                    viewCellSlots,
+                    ScrollableUpgradesPanel.constantTooltip(GuiText.TerminalViewCellsTooltip.text())));
+        }
+        if (!sideGroups.isEmpty()) {
+            String panelId = style.getWidget("viewCells") != null ? "viewCells" : "upgrades";
+            this.widgets.add(panelId, new ScrollableUpgradesPanel(sideGroups));
         }
 
         if (this.style.isSupportsAutoCrafting()) {
             this.craftingStatusBtn = new TabButton(Icon.CRAFT_HAMMER,
                     GuiText.CraftingStatus.text(), btn -> showCraftingStatus());
-            this.craftingStatusBtn.setStyle(TabButton.Style.CORNER);
             this.widgets.add("craftingStatus", this.craftingStatusBtn);
         }
 
@@ -198,9 +233,6 @@ public class MEStorageScreen<C extends MEStorageMenu>
         this.addToLeftToolbar(
                 new SettingToggleButton<>(Settings.TERMINAL_STYLE, terminalStyle, this::toggleTerminalStyle));
 
-        this.widgets.add("upgrades", new UpgradesPanel(
-                menu.getSlots(SlotSemantics.UPGRADE),
-                menu.getHost()));
         if (menu.getToolbox().isPresent()) {
             this.widgets.add("toolbox", new ToolboxPanel(style, menu.getToolbox().getName()));
         }
@@ -216,6 +248,20 @@ public class MEStorageScreen<C extends MEStorageMenu>
         // Clear external search on open if configured, but not upon returning from a sub-screen
         if (!menu.isReturnedFromSubScreen() && config.isUseExternalSearch() && config.isClearExternalSearchOnOpen()) {
             ItemListMod.setSearchText("");
+        }
+
+        if (menu.getHost() instanceof WirelessTerminalMenuHost) {
+            this.insertCardButton = new UpgradeItemButton(
+                    btn -> menu.ae2InsertExportCard$openMenu(UpgradeType.INSERT),
+                    INSERT_CARD_TEXTURE);
+            this.insertCardButton.setMessage(Component.translatable(ModItems.INSERT_CARD.get().getDescriptionId()));
+            this.addToLeftToolbar(this.insertCardButton);
+
+            this.exportCardButton = new UpgradeItemButton(
+                    btn -> menu.ae2InsertExportCard$openMenu(UpgradeType.EXPORT),
+                    EXPORT_CARD_TEXTURE);
+            this.exportCardButton.setMessage(Component.translatable(ModItems.EXPORT_CARD.get().getDescriptionId()));
+            this.addToLeftToolbar(this.exportCardButton);
         }
     }
 
@@ -297,6 +343,11 @@ public class MEStorageScreen<C extends MEStorageMenu>
             // ME Chest uses Item Terminals, but overrides the title
             setTextContent(TEXT_ID_DIALOG_TITLE, GuiText.Chest.text());
         }
+
+        if (this.insertCardButton != null) {
+            this.insertCardButton.setVisibility(menu.getHost().getInstalledUpgrades(ModItems.INSERT_CARD.get()) > 0);
+            this.exportCardButton.setVisibility(menu.getHost().getInstalledUpgrades(ModItems.EXPORT_CARD.get()) > 0);
+        }
     }
 
     private void updateSearch() {
@@ -370,8 +421,8 @@ public class MEStorageScreen<C extends MEStorageMenu>
         if (this.craftingStatusBtn != null && menu.activeCraftingJobs != -1) {
             // The stack size renderer expects a 16x16 slot, while the button is normally
             // bigger
-            int x = this.craftingStatusBtn.getX() + (this.craftingStatusBtn.getWidth() - 16) / 2;
-            int y = this.craftingStatusBtn.getY() + (this.craftingStatusBtn.getHeight() - 16) / 2;
+            int x = this.craftingStatusBtn.getX() + (this.craftingStatusBtn.getWidth() - 18) / 2;
+            int y = this.craftingStatusBtn.getY() + (this.craftingStatusBtn.getHeight() - 18) / 2;
 
             StackSizeRenderer.renderSizeLabel(guiGraphics, font, x - this.leftPos, y - this.topPos,
                     String.valueOf(menu.activeCraftingJobs));
@@ -476,10 +527,6 @@ public class MEStorageScreen<C extends MEStorageMenu>
     @Override
     public void drawBG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX,
             int mouseY, float partialTicks) {
-
-        style.getHeader()
-                .dest(offsetX, offsetY)
-                .blit(guiGraphics);
 
         int y = offsetY;
         style.getHeader().dest(offsetX, y).blit(guiGraphics);

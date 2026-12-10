@@ -39,7 +39,6 @@ import net.minecraftforge.fml.common.Mod;
 import appeng.core.AppEng;
 import appeng.core.definitions.AEDamageTypes;
 import appeng.datagen.providers.WorldGenProvider;
-import appeng.datagen.providers.advancements.AdvancementGenerator;
 import appeng.datagen.providers.localization.ChineseLocalizationProvider;
 import appeng.datagen.providers.localization.LocalizationProvider;
 import appeng.datagen.providers.loot.BlockDropProvider;
@@ -109,9 +108,6 @@ public class AE2DataGenerators {
         pack.addProvider(packOutput -> new ItemModelProvider(packOutput, existingFileHelper));
         pack.addProvider(packOutput -> new CableModelProvider(packOutput, existingFileHelper));
         pack.addProvider(packOutput -> new PartModelProvider(packOutput, existingFileHelper));
-
-        // Misc
-        pack.addProvider(packOutput -> new AdvancementGenerator(packOutput, localization));
 
         // Recipes
         pack.addProvider(DecorationRecipes::new);

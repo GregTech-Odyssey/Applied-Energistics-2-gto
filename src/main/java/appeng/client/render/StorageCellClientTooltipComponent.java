@@ -1,120 +1,78 @@
 package appeng.client.render;
 
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
 
-import appeng.api.client.AEKeyRendering;
-import appeng.api.stacks.AmountFormat;
-import appeng.client.gui.me.common.StackSizeRenderer;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+
+import appeng.api.stacks.GenericStack;
 import appeng.core.localization.GuiText;
 import appeng.items.storage.StorageCellTooltipComponent;
 
 public class StorageCellClientTooltipComponent implements ClientTooltipComponent {
-    private final StorageCellTooltipComponent tooltipComponent;
-    private final Component upgradesLabel;
+    private static final Component UPGRADES_LABEL = GuiText.StorageCellTooltipUpgrades.text();
+    private static final Component MORE_CONTENT = Component.literal("…");
 
-    public StorageCellClientTooltipComponent(StorageCellTooltipComponent tooltipComponent) {
-        this.tooltipComponent = tooltipComponent;
-        this.upgradesLabel = GuiText.StorageCellTooltipUpgrades.text();
+    @Nullable
+    private final SlotGridTooltipComponent content;
+    @Nullable
+    private final SlotGridTooltipComponent upgrades;
+
+    public StorageCellClientTooltipComponent(StorageCellTooltipComponent tooltip) {
+        this.content = tooltip.content().isEmpty() ? null
+                : new SlotGridTooltipComponent(null, tooltip.content(), tooltip.hasMoreContent() ? MORE_CONTENT : null,
+                        tooltip.showAmounts() ? SlotGridTooltipComponent.Amounts.ALL
+                                : SlotGridTooltipComponent.Amounts.NONE);
+
+        if (tooltip.upgrades().isEmpty()) {
+            this.upgrades = null;
+        } else {
+            var upgradeStacks = new ObjectArrayList<GenericStack>(tooltip.upgrades().size());
+            for (var item : tooltip.upgrades()) {
+                upgradeStacks.add(item.isEmpty() ? null : GenericStack.fromItemStack(item));
+            }
+            this.upgrades = new SlotGridTooltipComponent(UPGRADES_LABEL, upgradeStacks, null,
+                    SlotGridTooltipComponent.Amounts.NONE);
+        }
     }
 
     @Override
     public int getHeight() {
-        var height = 0;
-        var upgrades = tooltipComponent.upgrades();
-        if (!upgrades.isEmpty()) {
-            height += 17;
-        }
-
-        var content = tooltipComponent.content();
-        if (!content.isEmpty()) {
-            height += 17;
-        }
-
-        return height;
+        return contentHeight() + (upgrades == null ? 0 : upgrades.getHeight());
     }
 
     @Override
     public int getWidth(Font font) {
-        int width = 0;
-
-        var content = tooltipComponent.content();
-        if (!content.isEmpty()) {
-            var filterWidth = content.size() * 17;
-            if (tooltipComponent.hasMoreContent()) {
-                filterWidth += 10; // ellipsis
-            }
-
-            width = Math.max(width, filterWidth);
-        }
-
-        var upgrades = tooltipComponent.upgrades();
-        if (!upgrades.isEmpty()) {
-            var upgradesWidth = font.width(upgradesLabel) + 2 + 17 * upgrades.size();
-            width = Math.max(width, upgradesWidth);
-        }
-
-        return width;
+        return Math.max(content == null ? 0 : content.getWidth(font), upgrades == null ? 0 : upgrades.getWidth(font));
     }
 
     @Override
-    public void renderText(Font font, int x, int y, Matrix4f matrix4f, MultiBufferSource.BufferSource bufferSource) {
-        var yoff = (16 - font.lineHeight) / 2;
-
-        var content = tooltipComponent.content();
-        if (!content.isEmpty()) {
-            var xoff = content.size() * 17;
-            if (tooltipComponent.hasMoreContent()) {
-                font.drawInBatch("\u2026", x + xoff + 2, y + 2, -1, false, matrix4f, bufferSource,
-                        Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
-            }
-            y += 17;
+    public void renderText(Font font, int x, int y, Matrix4f matrix, MultiBufferSource.BufferSource buffers) {
+        if (content != null) {
+            content.renderText(font, x, y, matrix, buffers);
         }
-
-        var upgrades = tooltipComponent.upgrades();
-        if (!upgrades.isEmpty()) {
-            font.drawInBatch(upgradesLabel, x, y + yoff, 0x7E7E7E, false, matrix4f, bufferSource,
-                    Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
+        if (upgrades != null) {
+            upgrades.renderText(font, x, y + contentHeight(), matrix, buffers);
         }
     }
 
     @Override
-    public void renderImage(Font font, int x, int y, GuiGraphics guiGraphics) {
-        var content = tooltipComponent.content();
-        if (!content.isEmpty()) {
-            var xoff = 0;
-            for (var stack : content) {
-                AEKeyRendering.drawInGui(Minecraft.getInstance(), guiGraphics, x + xoff, y, stack.what());
-                xoff += 17;
-            }
-
-            // Now render the amounts on top of the items
-            if (tooltipComponent.showAmounts()) {
-                xoff = 0;
-                for (var stack : content) {
-                    var amtText = stack.what().formatAmount(stack.amount(), AmountFormat.SLOT);
-                    StackSizeRenderer.renderSizeLabel(guiGraphics, font, x + xoff, y, amtText, false);
-                    xoff += 17;
-                }
-            }
-            y += 17;
+    public void renderImage(Font font, int x, int y, GuiGraphics graphics) {
+        if (content != null) {
+            content.renderImage(font, x, y, graphics);
         }
-
-        var upgrades = tooltipComponent.upgrades();
-        if (!upgrades.isEmpty()) {
-            var xoff = font.width(upgradesLabel) + 2;
-            for (ItemStack upgrade : upgrades) {
-                guiGraphics.renderItem(upgrade, x + xoff, y);
-                xoff += 17;
-            }
+        if (upgrades != null) {
+            upgrades.renderImage(font, x, y + contentHeight(), graphics);
         }
+    }
+
+    private int contentHeight() {
+        return content == null ? 0 : content.getHeight();
     }
 }

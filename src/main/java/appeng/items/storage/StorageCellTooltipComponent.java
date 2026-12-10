@@ -2,13 +2,15 @@ package appeng.items.storage;
 
 import java.util.List;
 
+import org.jetbrains.annotations.Nullable;
+
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
 
 import appeng.api.stacks.GenericStack;
 
 public record StorageCellTooltipComponent(List<ItemStack> upgrades,
-        List<GenericStack> content,
+        List<@Nullable GenericStack> content,
         boolean hasMoreContent,
         boolean showAmounts) implements TooltipComponent {
 }

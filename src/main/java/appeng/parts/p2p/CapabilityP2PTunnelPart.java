@@ -35,6 +35,8 @@ import appeng.api.stacks.KeyCounter;
 import appeng.api.stacks.KeyVisitor;
 import appeng.api.storage.MEStorage;
 import appeng.api.storage.StorageAccess;
+import appeng.api.storage.MEStorageHost;
+import appeng.api.storage.StorageAccess;
 import appeng.capabilities.Capabilities;
 import appeng.hooks.ticking.TickHandler;
 import appeng.me.storage.NetworkStorage;
@@ -168,7 +170,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
         @Nullable
         public MEStorage getStorage() {
-            return getStorage(StorageAccess.INSERT);
+            return getStorage(StorageAccess.FULL);
         }
 
         @Nullable
@@ -184,7 +186,12 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                         var te = level.getBlockEntity(facingPos);
                         if (te != null) {
                             var side = getSide().getOpposite();
-                            var storage = te.getCapability(Capabilities.STORAGE, side).orElse(null);
+                            if (te instanceof MEStorageHost host) {
+                            var storage = host.getMEStorage(side, access);
+                            if (storage != null) {
+                                return storage;
+                            }
+                        }var storage = te.getCapability(Capabilities.STORAGE, side).orElse(null);
                             if (storage != null
                                     && !(access == StorageAccess.EXTRACT && storage instanceof NetworkStorage)) {
                                 return storage;
@@ -301,7 +308,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
             var opt = 0;
             for (var target : CapabilityP2PTunnelPart.this.getOutputs()) {
                 try (var capabilityGuard = target.getAdjacentCapability()) {
-                    final var input = capabilityGuard.getStorage();
+                    final var input = capabilityGuard.getStorage(StorageAccess.INSERT);
                     if (input == null)
                         continue;
                     opt += input.operationTime();

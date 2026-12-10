@@ -63,6 +63,7 @@ import appeng.client.gui.me.common.PinnedKeys;
 import appeng.client.gui.style.StyleManager;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.client.render.PatternTooltipComponent;
+import appeng.client.render.SlotGridTooltipComponent;
 import appeng.client.render.StorageCellClientTooltipComponent;
 import appeng.client.render.effects.EnergyParticleData;
 import appeng.client.render.effects.ParticleTypes;
@@ -119,6 +120,7 @@ public class AppEngClient extends AppEngBase {
 
         modEventBus.addListener(this::registerClientTooltipComponents);
         MinecraftForge.EVENT_BUS.addListener(PatternTooltipComponent::gatherComponents);
+        MinecraftForge.EVENT_BUS.addListener(SlotGridTooltipComponent::gatherComponents);
         modEventBus.addListener(this::registerParticleFactories);
         modEventBus.addListener(this::modelRegistryEventAdditionalModels);
         modEventBus.addListener(this::modelRegistryEvent);
@@ -218,6 +220,7 @@ public class AppEngClient extends AppEngBase {
     private void registerClientTooltipComponents(RegisterClientTooltipComponentFactoriesEvent event) {
         event.register(StorageCellTooltipComponent.class, StorageCellClientTooltipComponent::new);
         event.register(PatternTooltipComponent.class, tooltip -> tooltip);
+        event.register(SlotGridTooltipComponent.class, tooltip -> tooltip);
     }
 
     private void clientSetup(FMLClientSetupEvent event) {

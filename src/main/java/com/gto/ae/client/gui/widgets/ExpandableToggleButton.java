@@ -48,7 +48,7 @@ import com.gto.ae.hooks.gui.IPopulateScreenWidget;
 
 public class ExpandableToggleButton<T extends Enum<T>> extends IconButton
         implements IExpandable, IPopulateScreenWidget {
-    private static final int LAYOUT_SPACING = 4;
+    private static final int LAYOUT_SPACING = 6;
 
     private final Setting<T> buttonSetting;
     private final IHandler<T, ExpandableToggleButton<T>> onPress;

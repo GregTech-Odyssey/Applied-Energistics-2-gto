@@ -24,7 +24,6 @@ import java.util.function.Function;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
@@ -43,7 +42,6 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 import appeng.core.definitions.AEBlocks;
-import appeng.core.stats.AdvancementTriggers;
 
 public class SpatialStorageHelper {
 
@@ -105,10 +103,6 @@ public class SpatialStorageHelper {
         // load the chunk!
         newLevel.getChunkSource().getChunk(Mth.floor(link.x) >> 4, Mth.floor(link.z) >> 4,
                 ChunkStatus.FULL, true);
-
-        if (entity instanceof ServerPlayer && link.dim.dimension() == SpatialStorageDimensionIds.WORLD_ID) {
-            AdvancementTriggers.SPATIAL_EXPLORER.trigger((ServerPlayer) entity);
-        }
 
         PortalInfo portalInfo = new PortalInfo(new Vec3(link.x, link.y, link.z), Vec3.ZERO, entity.getYRot(),
                 entity.getXRot());
