@@ -28,7 +28,6 @@ import net.minecraft.server.MinecraftServer;
 
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
-import appeng.api.features.IPlayerRegistry;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.GridHelper;
 import appeng.api.networking.IGrid;
@@ -45,8 +44,6 @@ import appeng.api.networking.pathing.IPathingService;
 import appeng.blockentity.networking.ControllerBlockEntity;
 import appeng.core.AEConfig;
 import appeng.core.AELog;
-import appeng.core.stats.AdvancementTriggers;
-import appeng.core.stats.IAdvancementTrigger;
 import appeng.me.Grid;
 import appeng.me.pathfinding.AdHocChannelUpdater;
 import appeng.me.pathfinding.ChannelFinalizer;
@@ -78,7 +75,6 @@ public class PathingService implements IPathingService, IGridServiceProvider {
     @Nullable
     private AdHocNetworkError adHocNetworkError;
     private ControllerState controllerState = ControllerState.NO_CONTROLLER;
-    private int lastChannels = 0;
     /**
      * This can be used for testing to set a specific channel mode on this grid that will not be overwritten by
      * repathing.
@@ -131,9 +127,6 @@ public class PathingService implements IPathingService, IGridServiceProvider {
                 this.channelsInUse = calculation.getChannelsInUse();
                 this.channelsByBlocks = calculation.getChannelsByBlocks();
             }
-
-            // check for achievements
-            this.achievementPost();
 
             this.booting = false;
             this.setChannelPowerUsage(this.channelsByBlocks / 128.0);
@@ -262,40 +255,6 @@ public class PathingService implements IPathingService, IGridServiceProvider {
         }
 
         return channels;
-    }
-
-    private void achievementPost() {
-        var server = grid.getPivot().getLevel().getServer();
-
-        if (this.lastChannels != this.channelsInUse) {
-            final IAdvancementTrigger currentBracket = this.getAchievementBracket(this.channelsInUse);
-            final IAdvancementTrigger lastBracket = this.getAchievementBracket(this.lastChannels);
-            if (currentBracket != lastBracket && currentBracket != null) {
-                for (var n : this.nodesNeedingChannels) {
-                    var player = IPlayerRegistry.getConnected(server, n.getOwningPlayerId());
-                    if (player != null) {
-                        currentBracket.trigger(player);
-                    }
-                }
-            }
-        }
-        this.lastChannels = this.channelsInUse;
-    }
-
-    private IAdvancementTrigger getAchievementBracket(int ch) {
-        if (ch < 8) {
-            return null;
-        }
-
-        if (ch < 128) {
-            return AdvancementTriggers.NETWORK_APPRENTICE;
-        }
-
-        if (ch < 2048) {
-            return AdvancementTriggers.NETWORK_ENGINEER;
-        }
-
-        return AdvancementTriggers.NETWORK_ADMIN;
     }
 
     private void updateNodReq(GridChannelRequirementChanged ev) {

@@ -27,7 +27,6 @@ import net.minecraftforge.fml.loading.FMLPaths;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
 import appeng.core.definitions.AEParts;
-import appeng.init.InitAdvancementTriggers;
 import appeng.init.InitStats;
 import appeng.init.internal.InitBlockEntityMoveStrategies;
 import appeng.init.internal.InitGridServices;
@@ -64,7 +63,6 @@ public class AppEngBootstrap {
 
             // This has to be initialized here because Forge's common setup event will not run in datagens.
             InitStats.init();
-            InitAdvancementTriggers.init();
 
             // Initialize items in order
             // We have to move this here from our mod constructor because item constructors now interact with
