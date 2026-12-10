@@ -1,6 +1,5 @@
 package appeng.server.testworld;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -333,16 +332,9 @@ public interface PlotBuilder {
      * Creates a drive with an empty item and fluid cell.
      */
     default DriveBuilder drive(BlockPos pos) {
-        var cells = new ArrayList<ItemStack>(10);
-
-        blockEntity(posToBb(pos), AEBlocks.DRIVE, drive -> {
-            var cellInv = drive.getInternalInventory();
-            for (ItemStack cell : cells) {
-                cellInv.addItems(cell);
-            }
-        });
-
-        return new DriveBuilder(cells);
+        var builder = new DriveBuilder();
+        blockEntity(posToBb(pos), AEBlocks.DRIVE, drive -> builder.populate(drive.getInternalInventory()));
+        return builder;
     }
 
     Test test(Consumer<PlotTestHelper> assertion);

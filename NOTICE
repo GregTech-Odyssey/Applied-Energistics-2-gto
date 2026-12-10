@@ -1,0 +1,31 @@
+Applied Energistics 2 GTO Edition attributions
+
+Applied Energistics 2:
+  Original authors: AlgorithmX2, TeamAppliedEnergistics, and contributors.
+  Upstream source: https://github.com/AppliedEnergistics/Applied-Energistics-2
+  License: GNU LGPL v3.0 (full text in LICENSE).
+  - Applied Energistics 2 API (appeng.api.*): MIT (see src/main/java/appeng/api/LICENSE).
+  - Fabric-derived event interfaces (appeng.api.events.*): Apache-2.0 (see src/main/java/appeng/api/events/LICENSE).
+  - Textures and Models: (c) 2020 Ridanisaurus Rid, (c) 2013-2020 AlgorithmX2 et al, CC BY-NC-SA 3.0.
+  - Text and Translations: CC0 1.0 (Public Domain).
+  - Guidebook Click Sound: EminYILDIRIM (https://freesound.org/people/EminYILDIRIM/sounds/536108/), CC BY 4.0.
+  Modified and maintained for the GregTech Odyssey modpack by the GregTech Odyssey team.
+  Fork source: https://github.com/GregTech-Odyssey/Applied-Energistics-2-gto
+
+AE2WTLib (Merged):
+  Original authors: mari_023, Ridanisaurus, DomamaN202, and contributors.
+  Copyright (c) 2021 mari_023
+  Upstream source: https://github.com/Mari023/AE2WirelessTerminalLibrary
+  Based on version: 15.3.3 (mod ID: ae2wtlib).
+  License: MIT (full copyright and permission notice in licenses/LICENSE-ae2wtlib).
+  Included source: de.mari_023.ae2wtlib and assets/data under ae2wtlib.
+  Modified for Applied Energistics 2 GTO Edition (direct hooks without mixins, 1.21.1 UI port, stability and hot-path optimizations).
+
+AE2 Insert Export Card (Merged):
+  Original authors: Ultramega, Starforcraft, and contributors.
+  Copyright (c) 2024 Starforcraft
+  Upstream source: https://github.com/Ultramegaaa/AE2-Insert-Export-Card
+  Based on version: 1.3.0 (mod ID: ae2insertexportcard).
+  License: MIT (full copyright and permission notice in licenses/LICENSE-ae2insertexportcard).
+  Included source: com.ultramega.ae2insertexportcard and assets/data under ae2insertexportcard.
+  Modified for Applied Energistics 2 GTO Edition (zero-mixin integration, 1.21.1 UI/assets port, inventory/fluid/crafting fixes).

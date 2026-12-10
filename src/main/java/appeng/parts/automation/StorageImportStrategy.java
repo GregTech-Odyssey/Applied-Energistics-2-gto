@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import appeng.api.behaviors.StackImportStrategy;
 import appeng.api.behaviors.StackTransferContext;
 import appeng.api.config.Actionable;
+import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.AEKeyTypes;
@@ -69,7 +70,15 @@ public class StorageImportStrategy implements StackImportStrategy {
 
         for (int i = 0, len = pendingKeys.size(); i < len; i++) {
             var what = pendingKeys.get(i);
-            var amount = pendingAmounts.getLong(i);
+            var budget = (long) context.getOperationsRemaining() * amountPerOperation;
+            if (budget <= 0) {
+                break;
+            }
+            // An earlier insert can have used the space this entry saw during collection.
+            var amount = inv.insert(what, Math.min(pendingAmounts.getLong(i), budget), Actionable.SIMULATE, source);
+            if (amount <= 0) {
+                continue;
+            }
             var extracted = adjacentStorage.extract(what, amount, Actionable.MODULATE, source);
             if (extracted <= 0) {
                 continue;
@@ -93,7 +102,7 @@ public class StorageImportStrategy implements StackImportStrategy {
         return !context.hasOperationsLeft();
     }
 
-    private boolean collect(MEStorage inv, appeng.api.networking.security.IActionSource source, boolean inverted,
+    private boolean collect(MEStorage inv, IActionSource source, boolean inverted,
             AEKey what, long amount, StackTransferContext context, MEStorage adjacentStorage) {
         var r = this.remainingBudget;
         if (r <= 0) {

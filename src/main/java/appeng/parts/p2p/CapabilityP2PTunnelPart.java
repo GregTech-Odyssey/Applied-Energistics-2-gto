@@ -34,7 +34,6 @@ import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.stacks.KeyVisitor;
 import appeng.api.storage.MEStorage;
-import appeng.api.storage.StorageAccess;
 import appeng.api.storage.MEStorageHost;
 import appeng.api.storage.StorageAccess;
 import appeng.capabilities.Capabilities;
@@ -187,11 +186,13 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                         if (te != null) {
                             var side = getSide().getOpposite();
                             if (te instanceof MEStorageHost host) {
-                            var storage = host.getMEStorage(side, access);
-                            if (storage != null) {
-                                return storage;
+                                var storage = host.getMEStorage(side, access);
+                                if (storage != null
+                                        && !(access == StorageAccess.EXTRACT && storage instanceof NetworkStorage)) {
+                                    return storage;
+                                }
                             }
-                        }var storage = te.getCapability(Capabilities.STORAGE, side).orElse(null);
+                            var storage = te.getCapability(Capabilities.STORAGE, side).orElse(null);
                             if (storage != null
                                     && !(access == StorageAccess.EXTRACT && storage instanceof NetworkStorage)) {
                                 return storage;

@@ -18,8 +18,8 @@
 # include markdowns
 !*.md
 !LICENSE
-!LICENSE-ae2wtlib
-!LICENSE-ae2insertexportcard
+!NOTICE
+!licenses/
 
 # include sourcecode
 !src/
