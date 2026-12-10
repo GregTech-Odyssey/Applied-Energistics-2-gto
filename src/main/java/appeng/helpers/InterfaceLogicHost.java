@@ -30,6 +30,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.storage.MEStorage;
 import appeng.api.storage.MEStorageHost;
+import appeng.api.storage.StorageAccess;
 import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.IUpgradeableObject;
 import appeng.api.util.IConfigManager;
@@ -70,12 +71,26 @@ public interface InterfaceLogicHost extends IConfigurableObject,
         return getInterfaceLogic().getInventory();
     }
 
+    @Nullable
+    @Override
+    default MEStorage getMEStorage(@Nullable Direction side, StorageAccess access) {
+        return access == StorageAccess.INSERT
+                ? getInterfaceLogic().getInsertInventory()
+                : getInterfaceLogic().getInventory();
+    }
+
     @Override
     default int storageEpoch() {
         return getInterfaceLogic().storageEpoch();
     }
 
     default void exposedStorageChanged() {
+        if (this instanceof AEBasePart part) {
+            var host = part.getHost();
+            if (host != null) {
+                host.partStorageChanged();
+            }
+        }
     }
 
     default MenuLocator getLocator() {
