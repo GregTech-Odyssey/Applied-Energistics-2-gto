@@ -23,7 +23,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.ObjIntConsumer;
 
 import com.google.common.base.Preconditions;
 import com.google.common.primitives.Ints;
@@ -92,11 +91,15 @@ public class FillCraftingGridFromRecipePacket extends BasePacket {
             this.recipeId = null;
         }
 
-        ingredientTemplates = NonNullList.withSize(stream.readInt(), ItemStack.EMPTY);
+        int templateSize = stream.readInt();
+        if (templateSize < 0 || templateSize > 9) {
+            throw new IllegalArgumentException("Invalid crafting grid template size: " + templateSize);
+        }
+        ingredientTemplates = NonNullList.withSize(templateSize, ItemStack.EMPTY);
         ingredientTemplates.replaceAll(ignored -> stream.readItem());
         craftMissing = stream.readBoolean();
         takeToCursor = stream.readBoolean();
-        resultShouldBeTakenAmount = stream.readVarInt();
+        resultShouldBeTakenAmount = Math.min(Math.max(0, stream.readVarInt()), 36 * 64);
     }
 
     public FillCraftingGridFromRecipePacket(@Nullable ResourceLocation recipeId,
@@ -313,25 +316,7 @@ public class FillCraftingGridFromRecipePacket extends BasePacket {
 
     private ItemStack takeIngredientFromPlayer(IMenuCraftingPacket cct, ServerPlayer player, Ingredient ingredient,
             boolean putIngsInMEStorage, KeyCounter cachedStorage) {
-        // When using the TakeResult functionality, we should put other same items in player inventory into MEStorage
         var playerInv = player.getInventory();
-        boolean tookFromPlayer = false;
-        var grid = cct.getNetworkNode().getGrid();
-        var storageService = grid.getStorageService();
-        var storage = storageService.getInventory();
-        var energy = grid.getEnergyService();
-        ItemStack resultTaken = ItemStack.EMPTY;
-
-        ObjIntConsumer<ItemStack> insert = (item, i) -> {
-            var aeItemKey = AEItemKey.of(item);
-            var inserted = StorageHelper.poweredInsert(energy, storage, aeItemKey, item.getCount(),
-                    cct.getActionSource());
-            item.setCount((int) (item.getCount() - inserted));
-            cachedStorage.add(aeItemKey, inserted);
-            if (item.getCount() <= 0)
-                playerInv.setItem(i, ItemStack.EMPTY);
-        };
-
         for (int i = 0; i < playerInv.items.size(); i++) {
             // Do not take ingredients out of locked slots
             if (cct.isPlayerInventorySlotLocked(i)) {
@@ -340,26 +325,13 @@ public class FillCraftingGridFromRecipePacket extends BasePacket {
 
             var item = playerInv.getItem(i);
             if (ingredient.test(item)) {
-                if (tookFromPlayer && putIngsInMEStorage) {
-                    // We already took one item for the result, and we're in TakeResult mode
-                    // Put back other items into storage
-                    insert.accept(item, i);
-
-                    continue;
-                }
                 var result = item.split(1);
-                if (!result.isEmpty() && !putIngsInMEStorage) {
+                if (!result.isEmpty()) {
                     return result;
-                } else {
-                    tookFromPlayer = true;
-                    resultTaken = result;
-                    if (!item.isEmpty()) {
-                        insert.accept(item, i);
-                    }
                 }
             }
         }
-        return resultTaken;
+        return ItemStack.EMPTY;
     }
 
     private NonNullList<Ingredient> getDesiredIngredients(Player player) {

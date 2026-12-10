@@ -183,6 +183,9 @@ public final class StorageTargetResolver {
                 return null;
             }
             default -> {
+                if (type != null && !storage.supportsKeyType(type)) {
+                    return null;
+                }
                 return hit(Tier.STORAGE, storage);
             }
         }

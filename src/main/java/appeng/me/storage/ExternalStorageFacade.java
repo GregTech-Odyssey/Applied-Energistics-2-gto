@@ -537,6 +537,11 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
 
         @Override
         public final void getAvailableStacks(KeyCounter out) {
+            getAvailableStacks(out, this.extractableOnly);
+        }
+
+        @Override
+        public void getAvailableStacks(KeyCounter out, boolean extractableOnly) {
             var handler = this.handler;
             var slots = handler.getSlots();
             for (int i = 0; i < slots; i++) {
@@ -544,18 +549,27 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 var count = stack.getCount();
                 if (count < 1)
                     continue;
+                if (extractableOnly && handler.extractItem(i, 1, true).isEmpty())
+                    continue;
                 out.add(AEItemKey.of(stack), count);
             }
         }
 
         @Override
         public boolean forEachKey(KeyVisitor visitor) {
+            return forEachKey(visitor, this.extractableOnly);
+        }
+
+        @Override
+        public boolean forEachKey(KeyVisitor visitor, boolean extractableOnly) {
             var handler = this.handler;
             var slots = handler.getSlots();
             for (int i = 0; i < slots; i++) {
                 var stack = handler.getStackInSlot(i);
                 var count = stack.getCount();
                 if (count < 1)
+                    continue;
+                if (extractableOnly && handler.extractItem(i, 1, true).isEmpty())
                     continue;
                 if (visitor.visit(AEItemKey.of(stack), count)) {
                     return true;
@@ -680,11 +694,20 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
 
         @Override
         public final void getAvailableStacks(KeyCounter out) {
+            getAvailableStacks(out, this.extractableOnly);
+        }
+
+        @Override
+        public void getAvailableStacks(KeyCounter out, boolean extractableOnly) {
+            var handler = this.handler;
             var tanks = handler.getTanks();
             for (int i = 0; i < tanks; i++) {
                 var stack = handler.getFluidInTank(i);
                 var amount = stack.getAmount();
                 if (amount < 1)
+                    continue;
+                if (extractableOnly
+                        && handler.drain(new FluidStack(stack, 1), IFluidHandler.FluidAction.SIMULATE).isEmpty())
                     continue;
                 out.add(AEFluidKey.of(stack), amount);
             }
@@ -692,12 +715,20 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
 
         @Override
         public boolean forEachKey(KeyVisitor visitor) {
+            return forEachKey(visitor, this.extractableOnly);
+        }
+
+        @Override
+        public boolean forEachKey(KeyVisitor visitor, boolean extractableOnly) {
             var handler = this.handler;
             var slots = handler.getTanks();
             for (int i = 0; i < slots; i++) {
                 var stack = handler.getFluidInTank(i);
                 var count = stack.getAmount();
                 if (count < 1)
+                    continue;
+                if (extractableOnly
+                        && handler.drain(new FluidStack(stack, 1), IFluidHandler.FluidAction.SIMULATE).isEmpty())
                     continue;
                 if (visitor.visit(AEFluidKey.of(stack), count)) {
                     return true;

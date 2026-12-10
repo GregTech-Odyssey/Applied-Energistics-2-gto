@@ -459,7 +459,14 @@ public class PatternProviderLogic implements InternalInventoryHost, ICraftingPro
 
     @Nullable
     private PatternProviderTarget findAdapter(Direction side) {
-        return getTargetCache(side).find();
+        var adapter = getTargetCache(side).find();
+        if (adapter instanceof MEStorageTarget target) {
+            var grid = mainNode.getGrid();
+            if (grid != null && target.storage() == grid.getStorageService().getInventory()) {
+                return null;
+            }
+        }
+        return adapter;
     }
 
     public PatternProviderTargetCache getTargetCache(Direction side) {

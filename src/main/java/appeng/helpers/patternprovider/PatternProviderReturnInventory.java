@@ -57,6 +57,20 @@ public class PatternProviderReturnInventory extends GenericStackInv {
     }
 
     @Override
+    public void getAvailableStacks(appeng.api.stacks.KeyCounter out) {
+    }
+
+    @Override
+    public boolean forEachKey(appeng.api.stacks.KeyVisitor visitor) {
+        return false;
+    }
+
+    @Override
+    public appeng.api.stacks.KeyCounter getAvailableStacks() {
+        return appeng.api.stacks.KeyCounter.empty();
+    }
+
+    @Override
     public boolean canInsert() {
         return !injectingIntoNetwork;
     }

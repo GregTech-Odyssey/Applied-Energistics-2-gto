@@ -371,8 +371,14 @@ public abstract class P2PTunnelPart<T extends P2PTunnelPart<T>> extends AEBasePa
     }
 
     void setOutput(boolean output) {
-        this.output = output;
-        this.getHost().markForSave();
+        if (this.output != output) {
+            this.output = output;
+            var host = this.getHost();
+            if (host != null) {
+                host.markForSave();
+                host.partStorageChanged();
+            }
+        }
     }
 
     @Override

@@ -44,6 +44,10 @@ final class ServerGridRepo {
         this.networks.clear();
         this.toAdd.clear();
         this.toRemove.clear();
+        this.start.clear();
+        this.end.clear();
+        this.lStart.clear();
+        this.lEnd.clear();
     }
 
     /**

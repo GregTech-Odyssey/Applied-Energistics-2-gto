@@ -18,9 +18,6 @@
 
 package appeng.menu.implementations;
 
-import java.util.Map;
-import java.util.Set;
-
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.resources.ResourceLocation;
@@ -99,16 +96,17 @@ public class PatternAccessTermMenu extends AEBaseMenu {
     // We use this serial number to uniquely identify all inventories we send to the client
     // It is used in packets sent by the client to interact with these inventories
     private static long inventorySerial = Long.MIN_VALUE;
-    private final Map<PatternContainer, ContainerTracker> diList = new Reference2ObjectOpenHashMap<>();
+    private final Reference2ObjectOpenHashMap<PatternContainer, ContainerTracker> diList = new Reference2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ContainerTracker> byId = new Long2ObjectOpenHashMap<>();
     /**
      * Tracks hosts that were visible before, even if they no longer match the filter. For
      * {@link ShowPatternProviders#NOT_FULL}.
      */
-    private final Set<PatternContainer> pinnedHosts = new ReferenceOpenHashSet<>();
+    private final ReferenceOpenHashSet<PatternContainer> pinnedHosts = new ReferenceOpenHashSet<>();
 
     protected boolean updatePatterns = true;
     private boolean broadcastPattern = true;
+    private int patternSyncTicker = 0;
 
     public PatternAccessTermMenu(int id, Inventory ip, PatternAccessTerminalPart anchor) {
         this(TYPE, id, ip, anchor, true);
@@ -147,6 +145,11 @@ public class PatternAccessTermMenu extends AEBaseMenu {
 
         if (gtolib$lastShownMolecularAssembler != gtolib$showMolecularAssembler) {
             gtolib$lastShownMolecularAssembler = gtolib$showMolecularAssembler;
+            updatePatterns = true;
+        }
+
+        if (!updatePatterns && ++patternSyncTicker >= 10) {
+            patternSyncTicker = 0;
             updatePatterns = true;
         }
 
@@ -253,6 +256,12 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             // Can occur if the client sent an interaction packet right before an inventory got removed
             return;
         }
+        IGrid grid = getGrid();
+        if (grid == null || inv.container.getGrid() != grid || !isVisible(inv.container)) {
+            updatePatterns = true;
+            broadcastPatternChange();
+            return;
+        }
         if (slot < 0 || slot >= inv.server.size()) {
             // Client refers to an invalid slot. This should NOT happen
             AELog.warn("Client refers to invalid slot %d of inventory %s", slot, inv.container);
@@ -321,10 +330,14 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             case MOVE_REGION -> {
                 for (int x = 0; x < inv.server.size(); x++) {
                     var stack = inv.server.getStackInSlot(x);
-                    if (!player.getInventory().add(stack)) {
-                        patternSlot.setItemDirect(0, stack);
+                    if (stack.isEmpty()) {
+                        continue;
+                    }
+                    var toMove = stack.copy();
+                    if (!player.getInventory().add(toMove)) {
+                        inv.server.setItemDirect(x, toMove);
                     } else {
-                        patternSlot.setItemDirect(0, ItemStack.EMPTY);
+                        inv.server.setItemDirect(x, ItemStack.EMPTY);
                     }
                 }
                 updatePatterns = true;

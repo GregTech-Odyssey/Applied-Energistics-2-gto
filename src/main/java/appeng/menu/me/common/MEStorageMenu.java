@@ -548,7 +548,9 @@ public class MEStorageMenu extends AEBaseMenu
         }
 
         // The player may have inserted or removed something, so the frozen contents have to be synchronized once
-        this.pendingInventoryUpdate = 2;
+        if (this.pendingInventoryUpdate == 0) {
+            this.pendingInventoryUpdate = 2;
+        }
 
         if (action == InventoryAction.PICKUP_OR_SET_DOWN && ContainerItemStrategies.isKeySupported(clickedKey)) {
             action = InventoryAction.FILL_ITEM;
@@ -835,7 +837,9 @@ public class MEStorageMenu extends AEBaseMenu
                 this.getActionSource());
         // Shift-clicking items into the terminal may change the contents, so the frozen contents have to be
         // synchronized once
-        this.pendingInventoryUpdate = 2;
+        if (this.pendingInventoryUpdate == 0) {
+            this.pendingInventoryUpdate = 2;
+        }
         return Platform.getInsertionRemainder(input, inserted);
     }
 

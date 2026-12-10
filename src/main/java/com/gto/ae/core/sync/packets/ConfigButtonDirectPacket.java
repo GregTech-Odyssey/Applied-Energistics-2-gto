@@ -58,7 +58,7 @@ public final class ConfigButtonDirectPacket<S extends Enum<S>> extends BasePacke
         if (player.containerMenu instanceof AEBaseMenu baseMenu) {
             if (baseMenu.getTarget() instanceof IConfigurableObject configurableObject) {
                 var cm = configurableObject.getConfigManager();
-                if (cm.hasSetting(option)) {
+                if (cm.hasSetting(option) && option.getValues().contains(op)) {
                     cm.putSetting(option, op);
                 } else {
                     AELog.info("Ignoring unsupported setting %s sent by client on %s", option,

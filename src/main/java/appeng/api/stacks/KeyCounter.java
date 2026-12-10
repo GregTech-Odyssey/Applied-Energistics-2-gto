@@ -38,6 +38,8 @@ import it.unimi.dsi.fastutil.objects.*;
 
 import appeng.api.config.FuzzyMode;
 
+import com.gto.fastcollection.fastutil.OpenCacheHashSet;
+
 /**
  * Associates a generic value of type T with AE keys and makes key/value pairs searchable with fuzzy mode semantics.
  */
@@ -192,7 +194,11 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
         map.fastForEach((k, v) -> {
             var kuid = k.getUid();
             if (kuid != 0) {
-                fuzzyMap.compute(kuid, (i, vc) -> VariantCounter.add(vc, k, v));
+                var vc = fuzzyMap.get(kuid);
+                var next = VariantCounter.add(vc, k, v);
+                if (next != vc) {
+                    fuzzyMap.put(kuid, next);
+                }
             }
         });
     }
@@ -377,7 +383,7 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
         if (map == null) {
             return Collections.emptySet();
         }
-        var keys = new ReferenceOpenHashSet<GenericStack>(map.size());
+        var keys = new OpenCacheHashSet<GenericStack>(map.size());
         map.fastForEach((k, v) -> keys.add(new GenericStack(k, v)));
         return keys;
     }

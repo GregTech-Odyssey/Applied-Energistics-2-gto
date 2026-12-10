@@ -172,6 +172,8 @@ public final class TickHandler {
         playerJoined = false;
         this.blockEntities.clear();
         this.grids.clear();
+        this.serverQueue.clear();
+        this.callQueue.clear();
     }
 
     /**

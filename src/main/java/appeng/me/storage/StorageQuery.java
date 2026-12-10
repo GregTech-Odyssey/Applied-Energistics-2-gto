@@ -26,6 +26,7 @@ final class StorageQuery {
 
     int readDepth;
     int extractDepth;
+    int filterDepth;
     boolean anyShared;
     @Nullable
     private AEKey extractKey;
@@ -93,15 +94,16 @@ final class StorageQuery {
     }
 
     static boolean anyShared(Reference2IntOpenHashMap<Object> reached) {
-        for (var count : reached.values()) {
-            if (count > 1)
+        var it = reached.values().iterator();
+        while (it.hasNext()) {
+            if (it.nextInt() > 1)
                 return true;
         }
         return false;
     }
 
     static boolean exclusiveSubtree(@Nullable Object token, Reference2IntOpenHashMap<Object> reached) {
-        if (token == null)
+        if (token == null || reached.getInt(token) > 1)
             return false;
         if (!(token instanceof NetworkStorage network))
             return true;
@@ -109,23 +111,23 @@ final class StorageQuery {
         var pending = new ArrayList<NetworkStorage>();
         scanned.add(network);
         pending.add(network);
-        var exclusive = new boolean[] { true };
-        while (!pending.isEmpty() && exclusive[0]) {
-            pending.remove(pending.size() - 1).forEachMount(storage -> {
+        while (!pending.isEmpty()) {
+            var current = pending.remove(pending.size() - 1);
+            for (var entry : current.priorityInventory) {
+                var storage = entry.storage();
                 if (storage instanceof MEInventoryHandler handler && !handler.allowExtraction)
-                    return;
+                    continue;
                 var inner = tokenOf(storage);
                 if (inner == null)
-                    return;
+                    continue;
                 if (inner == network || reached.getInt(inner) > 1) {
-                    exclusive[0] = false;
-                    return;
+                    return false;
                 }
                 if (inner instanceof NetworkStorage nested && scanned.add(nested))
                     pending.add(nested);
-            });
+            }
         }
-        return exclusive[0];
+        return true;
     }
 
     static boolean isNetworkLink(MEStorage storage) {

@@ -76,7 +76,7 @@ public final class NetworkStorage implements MEStorage {
         }
     }
 
-    private final ObjectArrayList<MountOperation> priorityInventory;
+    final ObjectArrayList<MountOperation> priorityInventory;
     private final Reference2ReferenceOpenHashMap<MEStorage, Object> storages;
     private final ReferenceOpenHashSet<Object> identities;
 
@@ -252,8 +252,8 @@ public final class NetworkStorage implements MEStorage {
             }
         } finally {
             this.mountsInUse = false;
+            flushQueuedOperations();
         }
-        flushQueuedOperations();
         return amount - remaining;
     }
 
@@ -306,8 +306,8 @@ public final class NetworkStorage implements MEStorage {
             }
         } finally {
             this.mountsInUse = false;
+            flushQueuedOperations();
         }
-        flushQueuedOperations();
         return extracted;
     }
 
@@ -403,8 +403,8 @@ public final class NetworkStorage implements MEStorage {
             }
         } finally {
             this.mountsInUse = false;
+            flushQueuedOperations();
         }
-        flushQueuedOperations();
         return extracted;
     }
 
@@ -536,6 +536,10 @@ public final class NetworkStorage implements MEStorage {
                 }
                 if (query.isFull(token))
                     continue;
+                if (query.filterDepth > 0) {
+                    storage.getAvailableStacks(out);
+                    continue;
+                }
                 var transparent = StorageQuery.isTransparent(storage);
                 if (transparent && !query.hasEmitted(token)) {
                     storage.getAvailableStacks(out);
@@ -578,7 +582,7 @@ public final class NetworkStorage implements MEStorage {
     sealed interface QueuedOperation permits MountOperation, UnmountOperation {
     }
 
-    private record MountOperation(int priority, MEStorage storage) implements QueuedOperation {
+    record MountOperation(int priority, MEStorage storage) implements QueuedOperation {
         public static final Comparator<MountOperation> PRIORITY_SORTER = (a, b) -> Integer.compare(b.priority,
                 a.priority);
 

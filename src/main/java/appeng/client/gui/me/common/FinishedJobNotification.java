@@ -1,6 +1,7 @@
 package appeng.client.gui.me.common;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.time.DurationFormatUtils;
@@ -20,7 +21,8 @@ final class FinishedJobNotification {
     }
 
     static Component create(AEKey what, long amount, long elapsedTimeNanos) {
-        var units = BigDecimal.valueOf(amount).divide(BigDecimal.valueOf(what.getAmountPerUnit()));
+        var units = BigDecimal.valueOf(amount).divide(BigDecimal.valueOf(what.getAmountPerUnit()),
+                MathContext.DECIMAL64);
         var unitSymbol = what.getType().getUnitSymbol();
         var suffix = unitSymbol != null ? " " + unitSymbol : "";
         var exactAmount = units.stripTrailingZeros().toPlainString() + suffix;

@@ -39,7 +39,7 @@ public final class AEFluidKey extends AEKey {
 
     // cache
     @Nullable
-    private FluidStack readOnlyStack;
+    private volatile FluidStack readOnlyStack;
 
     @ApiStatus.Internal
     public AEFluidKey(@NotNull Fluid fluid, @Nullable CompoundTag tag) {
@@ -134,7 +134,7 @@ public final class AEFluidKey extends AEKey {
                 return aeFluid.ae2$getAEKey();
             }
             var cache = aeFluid.ae2$getTagAEKeyCache();
-            return cache.getCache(extraTag, cache.createFunction());
+            return cache.getCache(extraTag, cache.createFunction(), IdentityTag.COPY);
         } catch (Exception e) {
             AELog.debug("Tried to load an invalid fluid key from NBT: %s", tag, e);
             return null;

@@ -49,12 +49,12 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     /**
      * Tracks the storage service's state for each grid node that provides storage to the network.
      */
-    private final Map<IGridNode, ProviderState> nodeProviders = new Reference2ReferenceOpenHashMap<>();
+    private final Reference2ReferenceOpenHashMap<IGridNode, ProviderState> nodeProviders = new Reference2ReferenceOpenHashMap<>();
     /**
      * Tracks state for storage providers that are provided by other grid services (i.e. crafting).
      */
-    private final List<ProviderState> globalProviders = new ArrayList<>();
-    private final Set<UpdateRequester> requesters = new ReferenceOpenHashSet<>();
+    private final ObjectArrayList<ProviderState> globalProviders = new ObjectArrayList<>();
+    private final ReferenceOpenHashSet<UpdateRequester> requesters = new ReferenceOpenHashSet<>();
     private final SetMultimap<AEKey, StackWatcher<IStorageWatcherNode>> interests = Multimaps
             .newSetMultimap(new AEKeyObjectMap<>(), ReferenceOpenHashSet::new);
     private final InterestManager<StackWatcher<IStorageWatcherNode>> interestManager = new InterestManager<>(
@@ -76,7 +76,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
      * Tracks the stack watcher associated with a given grid node. Needed to clean up watchers when the node leaves the
      * grid.
      */
-    private final Map<IGridNode, StackWatcher<IStorageWatcherNode>> watchers = new IdentityHashMap<>();
+    private final Reference2ObjectOpenHashMap<IGridNode, StackWatcher<IStorageWatcherNode>> watchers = new Reference2ObjectOpenHashMap<>();
     private final Reference2ObjectOpenHashMap<MEStorage, MountContent> mountContents = new Reference2ObjectOpenHashMap<>();
     private final AEKeySet<AEKey> pendingWatcherKeys = new AEKeySet<>();
     private KeyCounter mountScratch = new KeyCounter();
@@ -265,11 +265,17 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
                 amount = clampTotal(key, u126);
             }
         } else {
-            var copy = oversized.copyOf();
-            copy.add(delta);
-            amount = clampTotal(key, copy);
+            if (delta > 0) {
+                oversized.add(delta);
+            } else if (delta == Long.MIN_VALUE) {
+                oversized.subtract(Long.MAX_VALUE);
+                oversized.subtract(1L);
+            } else {
+                oversized.subtract(-delta);
+            }
+            amount = clampTotal(key, oversized);
         }
-        if (amount == 0) {
+        if (amount <= 0) {
             cachedAvailableStacks.remove(key);
         } else {
             cachedAvailableStacks.set(key, amount);
@@ -285,7 +291,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             return total.toLong();
         }
         oversizedTotals.put(key, total);
-        return total.lo() > 0 ? Long.MAX_VALUE : 0;
+        return Long.MAX_VALUE;
     }
 
     private void watcherUpdate() {

@@ -52,7 +52,7 @@ public final class ExtractableOnlyStorage implements MEStorage {
 
     @Override
     public boolean forEachKey(KeyVisitor visitor) {
-        return storage.forEachKey(visitor);
+        return storage.forEachKey(visitor, true);
     }
 
     @Override

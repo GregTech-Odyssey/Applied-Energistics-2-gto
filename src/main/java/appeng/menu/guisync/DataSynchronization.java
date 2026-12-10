@@ -63,10 +63,20 @@ public class DataSynchronization {
             // Recurse upwards through the class hierarchy
             Class<?> superclass = clazz.getSuperclass();
             if (superclass != AbstractContainerMenu.class && superclass != Object.class) {
+                var superFields = collectFields(superclass);
                 if (fields.isEmpty()) {
-                    fields = collectFields(superclass);
+                    fields = superFields.clone();
                 } else {
-                    fields.putAll(collectFields(superclass));
+                    var it = superFields.short2ObjectEntrySet().fastIterator();
+                    while (it.hasNext()) {
+                        var entry = it.next();
+                        short key = entry.getShortKey();
+                        if (fields.containsKey(key)) {
+                            throw new IllegalStateException(
+                                    "Class " + clazz + " declares duplicate sync id from superclass: " + key);
+                        }
+                        fields.put(key, entry.getValue());
+                    }
                 }
             }
             CACHE.put(clazz, fields);
@@ -107,7 +117,7 @@ public class DataSynchronization {
         });
 
         // Terminator
-        data.writeVarInt(-1);
+        data.writeShort(-1);
     }
 
     public void readUpdate(FriendlyByteBuf data) {

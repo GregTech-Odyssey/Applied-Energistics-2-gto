@@ -18,11 +18,11 @@ public interface KeyTypedStorage extends MEStorage {
     MEStorage forKeyType(AEKeyType<?> type);
 
     default boolean containsAny(Set<AEKey> primaryKeys) {
-        return forEachKey((k, v) -> primaryKeys.contains(k.dropSecondary()));
+        return forEachKey((k, v) -> v > 0 && primaryKeys.contains(k.dropSecondary()));
     }
 
     default boolean isEmpty() {
-        return forEachKey((k, v) -> v > 0);
+        return !forEachKey((k, v) -> v > 0);
     }
 
     default boolean forEachKey(KeyVisitor visitor, boolean extractableOnly) {

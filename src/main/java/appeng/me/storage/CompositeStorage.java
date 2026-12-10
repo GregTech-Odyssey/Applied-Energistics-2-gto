@@ -240,7 +240,7 @@ public class CompositeStorage implements KeyTypedStorage, ITickingMonitor {
         if (storage instanceof KeyTypedStorage typed) {
             return typed.isEmpty();
         }
-        return storage.forEachKey((k, v) -> v > 0);
+        return !storage.forEachKey((k, v) -> v > 0);
     }
 
     @Override

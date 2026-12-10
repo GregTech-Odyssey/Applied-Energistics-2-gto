@@ -18,7 +18,6 @@
 package com.gto.ae.client.gui.me.facility_management;
 
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import com.google.common.collect.HashMultimap;
 
@@ -152,31 +151,120 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
 
         super.init();
 
-        this.highlightBtns.forEach((k, v) -> {
+        for (var v : this.highlightBtns.values()) {
             v.setVisibility(false);
             addRenderableWidget(v);
-        });
-        this.openGuiBtns.forEach((k, v) -> {
+        }
+        for (var v : this.openGuiBtns.values()) {
             v.setVisibility(false);
             addRenderableWidget(v);
-        });
+        }
         // numLines may have changed, recalculate scroll bar.
         this.resetScrollbar();
+        this.rowSlotsDirty = true;
     }
+
+    private boolean rowSlotsDirty = true;
+    private int lastRenderedScroll = -1;
+    private final it.unimi.dsi.fastutil.objects.ObjectArrayList<Reference2LongMap.Entry<AEKey>> sortScratch = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
 
     @Override
     public void updateBeforeRender() {
         super.updateBeforeRender();
         freezeViewBtn.setState(menu.viewFrozen);
+        int scrollLevel = scrollbar.getCurrentScroll();
+        if (this.rowSlotsDirty || this.lastRenderedScroll != scrollLevel) {
+            this.rowSlotsDirty = false;
+            this.lastRenderedScroll = scrollLevel;
+            rebuildVisibleRowSlots(scrollLevel);
+        }
+    }
+
+    private void rebuildVisibleRowSlots(int scrollLevel) {
+        this.menu.slots.removeIf(slot -> slot instanceof InaccessibleSlot);
+        for (int i = 0; i < this.visibleRows; ++i) {
+            if (scrollLevel + i >= this.rows.size()) {
+                continue;
+            }
+            var row = this.rows.get(scrollLevel + i);
+            switch (row) {
+                case StatRow(FrozenMachineStatus container) -> {
+                    var throughput = container.getThroughputCounter();
+                    var offset = statsRowScrollLevels.getOrDefault(container.getFacilityUid(), 0);
+                    var aeKeyInv = ConfigInventory.configStacks(null, 9, () -> {
+                    }, true);
+                    var vanillaInv = aeKeyInv.createMenuWrapper();
+                    var sorted = this.sortScratch;
+                    sorted.clear();
+                    for (var e : throughput.map.reference2LongEntrySet()) {
+                        sorted.add(e);
+                    }
+                    sorted.sort(Comparator.<Reference2LongMap.Entry<AEKey>>comparingLong(
+                            Reference2LongMap.Entry::getLongValue).reversed());
+                    int placed = 0;
+                    for (int k = offset; k < sorted.size() && placed < 9; k++, placed++) {
+                        var entry = sorted.get(k);
+                        var key = entry.getKey();
+                        long value = entry.getLongValue();
+                        aeKeyInv.setStack(placed, new GenericStack(key, Math.abs(value)));
+                        var slot = new ThroughputSlot(vanillaInv, placed, value, throughput.getLastRefreshInterval());
+                        slot.x = placed * SLOT_SIZE + GUI_PADDING_X;
+                        slot.y = (i - 1) * SLOT_SIZE + 36 + V_SHIFT;
+                        this.menu.slots.add(slot);
+                    }
+                    sorted.clear();
+                    for (int idx = placed; idx < 9; idx++) {
+                        InaccessibleSlot slot = new InaccessibleSlot(vanillaInv, idx);
+                        slot.setEmptyTooltip(() -> List.of(ExtendedLangs.DisplayMachineThroughput.text(),
+                                ExtendedLangs.UseToDisplayMachineThroughput.text().withStyle(ChatFormatting.GRAY)));
+                        slot.x = idx * SLOT_SIZE + GUI_PADDING_X;
+                        slot.y = (i - 1) * SLOT_SIZE + 36 + V_SHIFT;
+                        this.menu.slots.add(slot);
+                    }
+                }
+                case ConfigDisplayRow(FrozenMachineStatus container) -> {
+                    var offset = configScrollLevels.getOrDefault(container.getFacilityUid(), 0);
+                    var aeKeyInv = ConfigInventory.configStacks(null, 9, () -> {
+                    }, true);
+                    var vanillaInv = aeKeyInv.createMenuWrapper();
+                    var sorted = this.sortScratch;
+                    sorted.clear();
+                    for (var e : container.getConfiguredSetting().reference2LongEntrySet()) {
+                        sorted.add(e);
+                    }
+                    sorted.sort(Comparator.<Reference2LongMap.Entry<AEKey>>comparingLong(
+                            e -> Math.abs(e.getLongValue())).reversed());
+                    for (int idx = 0; idx < 9; idx++) {
+                        if (idx + offset < sorted.size()) {
+                            var entry = sorted.get(idx + offset);
+                            aeKeyInv.setStack(idx, new GenericStack(entry.getKey(), entry.getLongValue()));
+                        }
+                        InaccessibleSlot slot = new InaccessibleSlot(vanillaInv, idx);
+                        slot.setIcon(IconsExtended.SLOT_BG_CONFIG);
+                        slot.setEmptyTooltip(() -> List.of(ExtendedLangs.DisplayMachineConfig.text(),
+                                ExtendedLangs.UseToDisplayMachineConfig.text().withStyle(ChatFormatting.GRAY)));
+                        slot.x = idx * SLOT_SIZE + GUI_PADDING_X;
+                        slot.y = (i - 1) * SLOT_SIZE + 36 + V_SHIFT;
+                        this.menu.slots.add(slot);
+                    }
+                    sorted.clear();
+                }
+                default -> {
+                }
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")
     @Override
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX,
             int mouseY) {
-        this.highlightBtns.forEach((key, value) -> value.setVisibility(false));
-        this.openGuiBtns.forEach((key, value) -> value.setVisibility(false));
-        this.menu.slots.removeIf(slot -> slot instanceof InaccessibleSlot);
+        for (var value : this.highlightBtns.values()) {
+            value.setVisibility(false);
+        }
+        for (var value : this.openGuiBtns.values()) {
+            value.setVisibility(false);
+        }
 
         int textColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
 
@@ -187,7 +275,6 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
                 continue;
             }
             var row = this.rows.get(scrollLevel + i);
-            int finalI = i;
             switch (row) {
                 case InfoRow(FrozenMachineStatus container) -> {
                     var statusText = ExtendedLangs.WorkingStatus.text(
@@ -229,70 +316,9 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
                         guiBtn.setVisibility(true);
                     }
                 }
-                case StatRow(FrozenMachineStatus container) -> {
-                    var throughput = container.getThroughputCounter();
-                    var offset = statsRowScrollLevels.getOrDefault(container.getFacilityUid(), 0);
-                    var counter = new AtomicInteger(-offset);
-                    var aeKeyInv = ConfigInventory.configStacks(null, 9, () -> {
-                    }, true);
-                    var vanillaInv = aeKeyInv.createMenuWrapper();
-                    throughput.map.reference2LongEntrySet().stream()
-                            .sorted(Comparator.<Reference2LongMap.Entry<AEKey>>comparingLong(
-                                    Reference2LongMap.Entry::getLongValue).reversed())
-                            .forEach(entry -> {
-                                if (counter.get() < 0) {
-                                    counter.getAndIncrement();
-                                    return;
-                                }
-                                int throughputIndex;
-                                if ((throughputIndex = counter.getAndIncrement()) >= 9) {
-                                    return;
-                                }
-
-                                var key = entry.getKey();
-                                long value = entry.getLongValue();
-
-                                aeKeyInv.setStack(throughputIndex, new GenericStack(key, Math.abs(value)));
-                                var slot = new ThroughputSlot(vanillaInv, throughputIndex, value,
-                                        container.getThroughputCounter().getLastRefreshInterval());
-                                slot.x = throughputIndex * SLOT_SIZE + GUI_PADDING_X;
-                                slot.y = (finalI - 1) * SLOT_SIZE + 36 + V_SHIFT;
-                                this.menu.slots.add(slot);
-                            });
-                    while (counter.get() < 9) {
-                        int idx = counter.getAndIncrement();
-                        InaccessibleSlot slot = new InaccessibleSlot(vanillaInv, idx);
-                        slot.setEmptyTooltip(() -> List.of(ExtendedLangs.DisplayMachineConfig.text(),
-                                ExtendedLangs.UseToDisplayMachineThroughput.text().withStyle(ChatFormatting.GRAY)));
-                        slot.x = idx * SLOT_SIZE + GUI_PADDING_X;
-                        slot.y = (finalI - 1) * SLOT_SIZE + 36 + V_SHIFT;
-                        this.menu.slots.add(slot);
-                    }
+                case StatRow ignored -> {
                 }
-                case ConfigDisplayRow(FrozenMachineStatus container) -> {
-                    var offset = configScrollLevels.getOrDefault(container.getFacilityUid(), 0);
-                    var aeKeyInv = ConfigInventory.configStacks(null, 9, () -> {
-                    }, true);
-                    var vanillaInv = aeKeyInv.createMenuWrapper();
-                    var entries = container.getConfiguredSetting().reference2LongEntrySet().toArray();
-                    Arrays.sort(entries, Comparator
-                            .comparingLong(e -> Math.abs(((Reference2LongMap.Entry<AEKey>) e).getLongValue()))
-                            .reversed());
-                    for (int idx = 0; idx < 9; idx++) {
-                        if (idx + offset < entries.length) {
-                            var entry = (Reference2LongMap.Entry<AEKey>) entries[idx + offset];
-                            AEKey key = entry.getKey();
-                            long value = entry.getLongValue();
-                            aeKeyInv.setStack(idx, new GenericStack(key, value));
-                        }
-                        InaccessibleSlot slot = new InaccessibleSlot(vanillaInv, idx);
-                        slot.setIcon(IconsExtended.SLOT_BG_CONFIG);
-                        slot.setEmptyTooltip(() -> List.of(ExtendedLangs.DisplayMachineConfig.text(),
-                                ExtendedLangs.UseToDisplayMachineConfig.text().withStyle(ChatFormatting.GRAY)));
-                        slot.x = idx * SLOT_SIZE + GUI_PADDING_X;
-                        slot.y = (finalI - 1) * SLOT_SIZE + 36 + V_SHIFT;
-                        this.menu.slots.add(slot);
-                    }
+                case ConfigDisplayRow ignored -> {
                 }
                 case GroupHeaderRow(PatternContainerGroup group) -> {
                     if (group.icon() != null) {
@@ -382,6 +408,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
             int newScroll = Math.max(0, Math.min(maxScroll, currentScroll + (int) -wheelDelta));
             if (newScroll != currentScroll) {
                 scrollLevels.put(group.getFacilityUid(), newScroll);
+                this.rowSlotsDirty = true;
             }
             return true;
         }
@@ -485,14 +512,9 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
             boolean lastLine = i == this.visibleRows - 1;
 
             // Draw the background for the slots in an inventory row
-            Rect2i bbox = selectRowBackgroundBox(null, firstLine, lastLine);
+            Row row = scrollLevel + i < this.rows.size() ? this.rows.get(scrollLevel + i) : null;
+            Rect2i bbox = selectRowBackgroundBox(row, firstLine, lastLine);
             blit(guiGraphics, offsetX, currentY, bbox);
-            if (scrollLevel + i < this.rows.size()) {
-                var row = this.rows.get(scrollLevel + i);
-                bbox = selectRowBackgroundBox(row, firstLine, lastLine);
-                // bbox.setWidth(GUI_PADDING_X + SLOT_SIZE * 9 - 1);
-                blit(guiGraphics, offsetX, currentY, bbox);
-            }
 
             currentY += ROW_HEIGHT;
         }
@@ -566,6 +588,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
             refreshScheduled = true;
         } else {
             refreshScheduled |= add.clientUpdate(status);
+            rowSlotsDirty = true;
         }
     }
 
@@ -593,30 +616,40 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
      */
     private void refreshList() {
         this.byGroup.clear();
-        this.highlightBtns.forEach((k, v) -> this.removeWidget(v));
+        for (var v : this.highlightBtns.values()) {
+            this.removeWidget(v);
+        }
         this.highlightBtns.clear();
-        this.openGuiBtns.forEach((k, v) -> this.removeWidget(v));
+        for (var v : this.openGuiBtns.values()) {
+            this.removeWidget(v);
+        }
         this.openGuiBtns.clear();
         this.shownIds.clear();
 
         final String searchFilterLowerCase = this.searchField.getValue().toLowerCase();
 
-        IntSet intset = byFacilityUniqueId.keySet();
-
-        for (IntIterator it = intset.iterator(); it.hasNext();) {
-            int facilityId = it.nextInt();
-            var entry = byFacilityUniqueId.get(facilityId);
-
+        for (var entry : byFacilityUniqueId.values()) {
             // Shortcut to skip any filter if search term is ""/empty
-            boolean found = searchFilterLowerCase.isEmpty();
+            boolean found = searchFilterLowerCase.isEmpty()
+                    || entry.getSearchName().toLowerCase().contains(searchFilterLowerCase);
+            if (!found) {
+                for (var key : entry.getThroughputCounter().map.keySet()) {
+                    if (key.getDisplayName().getString().toLowerCase().contains(searchFilterLowerCase)) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                for (var key : entry.getConfiguredSetting().keySet()) {
+                    if (key.getDisplayName().getString().toLowerCase().contains(searchFilterLowerCase)) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
 
-            // if found, filter skipped or machine name matching the search term, add it
-            if (found || entry.getSearchName().toLowerCase().contains(searchFilterLowerCase)
-                    || entry.getThroughputCounter().map.keySet().stream().anyMatch(
-                            key -> key.getDisplayName().getString().toLowerCase().contains(searchFilterLowerCase))
-                    ||
-                    entry.getConfiguredSetting().keySet().stream().anyMatch(
-                            key -> key.getDisplayName().getString().toLowerCase().contains(searchFilterLowerCase))) {
+            if (found) {
                 this.byGroup.put(entry.getTerminalGroup(), entry);
             }
         }
@@ -667,6 +700,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
 
         // lines may have changed - recalculate scroll bar.
         this.resetScrollbar();
+        this.rowSlotsDirty = true;
     }
 
     /**
@@ -705,9 +739,10 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
      *
      * @see GuiGraphics#blit(ResourceLocation, int, int, int, int, int, int)
      */
+    private static final ResourceLocation TEXTURE = AppEng.makeId("textures/guis/facilitymanagement.png");
+
     private void blit(GuiGraphics guiGraphics, int offsetX, int offsetY, Rect2i srcRect) {
-        var texture = AppEng.makeId("textures/guis/facilitymanagement.png");
-        guiGraphics.blit(texture,
+        guiGraphics.blit(TEXTURE,
                 offsetX, offsetY,
                 0,
                 srcRect.getX(), srcRect.getY(),

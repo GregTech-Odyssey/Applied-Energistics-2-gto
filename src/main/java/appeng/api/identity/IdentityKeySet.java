@@ -27,14 +27,6 @@ public class IdentityKeySet<K extends IdentityKey> extends ReferenceOpenHashSet<
         c.forEach(this::add);
     }
 
-    public final void fastClear() {
-        if (size == 0)
-            return;
-        size = 0;
-        containsNull = false;
-        key = (K[]) IdentityKey.EMPTY_IDENTITY_KEY_ARRAY;
-    }
-
     @Override
     public final boolean contains(final Object k) {
         if (k instanceof IdentityKey what) {
