@@ -172,6 +172,8 @@ public abstract class IconButton extends Button implements ITooltip {
 
     public void setHalfSize(boolean halfSize) {
         this.halfSize = halfSize;
+        this.width = halfSize ? 8 : 16;
+        this.height = halfSize ? 8 : 16;
     }
 
     public boolean isDisableClickSound() {

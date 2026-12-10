@@ -36,14 +36,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 
-import it.unimi.dsi.fastutil.objects.ObjectBidirectionalIterator;
-import it.unimi.dsi.fastutil.objects.Reference2IntLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 import appeng.api.implementations.menuobjects.IMenuItem;
 import appeng.api.networking.GridHelper;
 import appeng.api.parts.IPartHost;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.util.DimensionalBlockPos;
 import appeng.api.util.INetworkToolAware;
@@ -157,24 +154,12 @@ public class NetworkToolItem extends AEBaseItem implements IMenuItem, AEToolItem
     @Override
     public Optional<TooltipComponent> getTooltipImage(ItemStack stack) {
         var toolHost = new NetworkToolMenuHost(null, null, stack, null);
-
-        if (toolHost.getInventory().isEmpty()) {
-            return Optional.empty();
+        var inventory = toolHost.getInventory();
+        var stacks = new ObjectArrayList<GenericStack>(inventory.size());
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            var item = inventory.getStackInSlot(slot);
+            stacks.add(item.isEmpty() ? null : GenericStack.fromItemStack(item));
         }
-
-        var upgradeCards = new Reference2IntLinkedOpenHashMap<AEItemKey>();
-        for (var card : toolHost.getInventory()) {
-            upgradeCards.addTo(AEItemKey.of(card), card.getCount());
-        }
-        var stacks = new ArrayList<GenericStack>(upgradeCards.size());
-        for (ObjectBidirectionalIterator<Reference2IntMap.Entry<AEItemKey>> it = upgradeCards.reference2IntEntrySet()
-                .fastIterator(); it.hasNext();) {
-            var entry = it.next();
-            stacks.add(new GenericStack(entry.getKey(), entry.getIntValue()));
-        }
-
-        // Sort ascending by amount
-        stacks.sort(Comparator.comparingLong(GenericStack::amount).reversed());
 
         return Optional.of(new StorageCellTooltipComponent(Collections.emptyList(), stacks, false, true));
     }

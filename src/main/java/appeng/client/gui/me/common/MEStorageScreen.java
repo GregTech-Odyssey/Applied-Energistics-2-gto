@@ -493,10 +493,6 @@ public class MEStorageScreen<C extends MEStorageMenu>
     public void drawBG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX,
             int mouseY, float partialTicks) {
 
-        style.getHeader()
-                .dest(offsetX, offsetY)
-                .blit(guiGraphics);
-
         int y = offsetY;
         style.getHeader().dest(offsetX, y).blit(guiGraphics);
         y += style.getHeader().getSrcHeight();

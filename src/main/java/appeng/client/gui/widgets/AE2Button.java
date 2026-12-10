@@ -29,11 +29,11 @@ public class AE2Button extends Button {
     private static final int DEFAULT_NORMAL_COLOR = 0xFFf2f2f2;
 
     public AE2Button(int pX, int pY, int pWidth, int pHeight, Component component, OnPress onPress) {
-        super(pX, pY, pWidth, pHeight, component, onPress, supplier -> Component.empty());
+        super(pX, pY, pWidth, pHeight, component, onPress, Button.DEFAULT_NARRATION);
     }
 
     public AE2Button(Component component, OnPress onPress) {
-        super(0, 0, 0, 0, component, onPress, supplier -> Component.empty());
+        super(0, 0, 0, 0, component, onPress, Button.DEFAULT_NARRATION);
     }
 
     @Override
@@ -43,7 +43,7 @@ public class AE2Button extends Button {
         RenderSystem.enableBlend();
         RenderSystem.enableDepthTest();
         ResourceLocation texture = !this.active ? BUTTON_DISABLED_TEXTURE
-                : (this.isHovered() ? BUTTON_HIGHLIGHTED_TEXTURE : BUTTON_TEXTURE);
+                : (this.isHoveredOrFocused() ? BUTTON_HIGHLIGHTED_TEXTURE : BUTTON_TEXTURE);
         Blitter.blitNineSliced(pGuiGraphics, texture, this.getX(), this.getY(), 0, this.getWidth(), this.getHeight(),
                 3, 3, 3, 3, 200, 20);
         pGuiGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);

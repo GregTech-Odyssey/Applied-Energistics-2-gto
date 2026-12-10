@@ -84,8 +84,10 @@ public class BasicCellHandler implements ICellHandler {
 
         var upgradeStacks = new ArrayList<ItemStack>();
         if (AEConfig.instance().isTooltipShowCellUpgrades()) {
-            for (var upgrade : handler.getUpgradesInventory()) {
-                upgradeStacks.add(upgrade);
+            var upgrades = handler.getUpgradesInventory();
+            upgradeStacks.ensureCapacity(upgrades.size());
+            for (int slot = 0; slot < upgrades.size(); slot++) {
+                upgradeStacks.add(upgrades.getStackInSlot(slot));
             }
         }
 
