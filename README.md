@@ -80,12 +80,12 @@ Windows 环境下使用 `.\gradlew.bat` 并将 `JAVA_HOME` 指向 JDK 21。代�
 
 ### 许可证
 
-本项目沿用上游各部分原有许可证（详见英文区或对应许可证文件）：
+本项目沿用上游各部分原有许可证，汇总署名说明见 [NOTICE](NOTICE)（随模组 jar 一同发布）：
 
 - **Applied Energistics 2 API**：MIT
 - **Applied Energistics 2（及本修改版主体）**：GNU LGPL v3.0 — 见 [LICENSE](LICENSE)
-- **AE2WTLib（已合并）**：MIT — 见 [LICENSE-ae2wtlib](LICENSE-ae2wtlib)
-- **AE2 Insert Export Card（已合并）**：MIT — 见 [LICENSE-ae2insertexportcard](LICENSE-ae2insertexportcard)
+- **AE2WTLib（已合并）**：MIT — 见 [licenses/LICENSE-ae2wtlib](licenses/LICENSE-ae2wtlib)
+- **AE2 Insert Export Card（已合并）**：MIT — 见 [licenses/LICENSE-ae2insertexportcard](licenses/LICENSE-ae2insertexportcard)
 - **贴图与模型**：CC BY-NC-SA 3.0
 - **文本与翻译**：CC0 1.0 (Public Domain)
 - **附加音效（Guidebook Click Sound，EminYILDIRIM）**：CC BY 4.0
@@ -168,6 +168,8 @@ On Windows, use `.\gradlew.bat` with `JAVA_HOME` set to JDK 21. See [AGENTS.md](
 
 ### License
 
+See [NOTICE](NOTICE) for consolidated attributions bundled with the mod jar.
+
 * Applied Energistics 2 API
   - (c) 2013 - 2020 AlgorithmX2 et al
   - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](http://opensource.org/licenses/MIT)
@@ -176,10 +178,10 @@ On Windows, use `.\gradlew.bat` with `JAVA_HOME` set to JDK 21. See [AGENTS.md](
   - [![License](https://img.shields.io/badge/License-LGPLv3-blue.svg?style=flat-square)](LICENSE)
 * AE2WTLib (Merged)
   - (c) 2021 mari_023 et al
-  - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](LICENSE-ae2wtlib)
+  - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](licenses/LICENSE-ae2wtlib)
 * AE2 Insert Export Card (Merged)
   - (c) 2024 Starforcraft
-  - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](LICENSE-ae2insertexportcard)
+  - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](licenses/LICENSE-ae2insertexportcard)
 * Textures and Models
   - (c) 2020, [Ridanisaurus Rid](https://github.com/Ridanisaurus/), (c) 2013 - 2020 AlgorithmX2 et al
   - [![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%203.0-yellow.svg?style=flat-square)](https://creativecommons.org/licenses/by-nc-sa/3.0/)

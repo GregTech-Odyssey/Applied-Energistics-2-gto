@@ -373,8 +373,10 @@ mixin {
 }
 
 jar {
-    from("LICENSE-ae2wtlib")
-    from("LICENSE-ae2insertexportcard")
+    from("LICENSE", "NOTICE")
+    from("licenses") {
+        into("licenses")
+    }
     manifest {
         attributes([
                 "MixinConfigs"          : "ae2.mixins.json"
@@ -385,8 +387,9 @@ jar {
 task sourcesJar(type: Jar) {
     archiveClassifier = "sources"
     from sourceSets.main.allJava
-    from("src/main/resources") {
-        include "NOTICE"
+    from("LICENSE", "NOTICE")
+    from("licenses") {
+        into("licenses")
     }
 }
 
