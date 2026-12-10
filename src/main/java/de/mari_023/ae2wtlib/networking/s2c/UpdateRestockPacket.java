@@ -25,7 +25,10 @@ public class UpdateRestockPacket extends AE2wtlibPacket {
         int amount = buf.readVarInt();
         var inv = player.getInventory();
         if (slot >= 0 && slot < inv.getContainerSize()) {
-            inv.getItem(slot).setCount(amount);
+            var existing = inv.getItem(slot);
+            if (!existing.isEmpty()) {
+                existing.setCount(amount);
+            }
         }
     }
 

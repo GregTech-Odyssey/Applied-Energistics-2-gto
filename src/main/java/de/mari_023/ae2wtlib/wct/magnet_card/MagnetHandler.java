@@ -7,7 +7,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import de.mari_023.ae2wtlib.AE2wtlib;
@@ -18,9 +17,9 @@ import de.mari_023.ae2wtlib.networking.ServerNetworkManager;
 import de.mari_023.ae2wtlib.networking.s2c.RestockAmountPacket;
 import de.mari_023.ae2wtlib.terminal.ItemWT;
 import de.mari_023.ae2wtlib.wct.CraftingTerminalHandler;
-import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKeyLongMap;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.upgrades.IUpgradeableItem;
 import appeng.api.upgrades.Upgrades;
@@ -50,7 +49,7 @@ public class MagnetHandler {
     }
 
     private static void clearClientRestock(ServerPlayer player, CraftingTerminalHandler handler) {
-        Reference2LongOpenHashMap<Item> lastSent = handler.getRestockAbleItems();
+        AEKeyLongMap<AEItemKey> lastSent = handler.getRestockAbleItems();
         if (!lastSent.isEmpty()) {
             lastSent.clear();
             ServerNetworkManager.sendToClient(player, new RestockAmountPacket(lastSent));
@@ -66,24 +65,36 @@ public class MagnetHandler {
         KeyCounter storageList = grid.getStorageService().getCachedInventory();
         var inv = player.getInventory();
         int containerSize = inv.getContainerSize();
-        Reference2LongOpenHashMap<Item> items = handler.getRestockScratch();
+        AEKeyLongMap<AEItemKey> items = handler.getRestockScratch();
         items.clear();
 
         for (int i = 0; i < containerSize; i++) {
             ItemStack stack = inv.getItem(i);
             if (stack.isEmpty())
                 continue;
-            Item item = stack.getItem();
-            if (items.containsKey(item))
-                continue;
             AEItemKey key = AEItemKey.of(stack);
-            items.put(item, key == null ? 0L : storageList.get(key));
+            if (key == null || items.contains(key))
+                continue;
+            items.set(key, storageList.get(key));
         }
 
-        if (!items.equals(handler.getRestockAbleItems())) {
+        if (!sameAmounts(items, handler.getRestockAbleItems())) {
             handler.swapRestockBuffers();
             ServerNetworkManager.sendToClient(player, new RestockAmountPacket(handler.getRestockAbleItems()));
         }
+    }
+
+    private static boolean sameAmounts(AEKeyLongMap<AEItemKey> a, AEKeyLongMap<AEItemKey> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (var entry : a) {
+            AEItemKey key = entry.getKey();
+            if (!b.contains(key) || b.getAmount(key) != entry.getLongValue()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void handleMagnet(Player player, ItemStack terminal, CraftingTerminalHandler ctHandler) {

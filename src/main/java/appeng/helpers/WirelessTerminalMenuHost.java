@@ -59,6 +59,7 @@ public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableT
      * The distance to the currently connected access point in blocks.
      */
     private double currentDistanceFromGrid = Double.MAX_VALUE;
+    private boolean outOfRange;
 
     public WirelessTerminalMenuHost(Player player, @Nullable Integer slot, ItemStack itemStack,
             BiConsumer<Player, ISubMenu> returnToMainMenu) {
@@ -191,7 +192,7 @@ public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableT
             return false;
         }
         if (super.onBroadcastChanges(menu) && checkWirelessRange(menu)) {
-            drainPower();
+            return drainPower();
         }
         return true;
     }
@@ -201,12 +202,16 @@ public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableT
      */
     private boolean checkWirelessRange(AbstractContainerMenu menu) {
         if (!rangeCheck()) {
-            if (!isClientSide()) {
-                getPlayer().displayClientMessage(PlayerMessages.OutOfRange.text(), true);
+            if (!outOfRange) {
+                outOfRange = true;
+                if (!isClientSide()) {
+                    getPlayer().displayClientMessage(PlayerMessages.OutOfRange.text(), true);
+                }
             }
             return false;
         }
 
+        outOfRange = false;
         setPowerDrainPerTick(AEConfig.instance().wireless_getDrainRate(currentDistanceFromGrid));
         return true;
     }

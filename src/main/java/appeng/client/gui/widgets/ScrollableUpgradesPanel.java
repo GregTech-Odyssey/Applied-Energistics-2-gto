@@ -119,6 +119,8 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
             for (int i = 0, sSize = groupSlots.size(); i < sSize; i++) {
                 var slot = groupSlots.get(i);
                 if (slot instanceof AppEngSlot aeSlot && !aeSlot.isSlotEnabled()) {
+                    slot.x = HIDDEN_SLOT_POS;
+                    slot.y = HIDDEN_SLOT_POS;
                     continue;
                 }
                 enabledSlots.add(slot);

@@ -46,14 +46,18 @@ public class Combine extends Common {
 
     @Override
     public boolean matches(CraftingContainer inv, Level world) {
-        return !InputHelper.getInputStack(inv, terminalA).isEmpty()
-                && !InputHelper.getInputStack(inv, terminalB).isEmpty() && InputHelper.getInputCount(inv) == 2;
+        ItemStack termA = InputHelper.getInputStack(inv, terminalA);
+        ItemStack termB = InputHelper.getInputStack(inv, terminalB);
+        return !termA.isEmpty() && !termB.isEmpty()
+                && InputHelper.getInputCount(inv) == 2
+                && canMerge(termA, termB, terminalAName, terminalBName);
     }
 
     @Override
     public ItemStack assemble(CraftingContainer inv, RegistryAccess registryAccess) {
-        ItemStack wut = mergeTerminal(outputStack.copy(), InputHelper.getInputStack(inv, terminalA), terminalAName);
-        wut = mergeTerminal(wut, InputHelper.getInputStack(inv, terminalB), terminalBName);
+        ItemStack wut = mergeTerminal(outputStack.copy(), InputHelper.getInputStack(inv, terminalA).copy(),
+                terminalAName);
+        wut = mergeTerminal(wut, InputHelper.getInputStack(inv, terminalB).copy(), terminalBName);
 
         return wut;
     }

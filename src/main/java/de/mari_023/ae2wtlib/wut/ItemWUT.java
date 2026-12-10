@@ -4,6 +4,8 @@ import java.util.List;
 
 import com.ultramega.ae2insertexportcard.item.InsertExportCardTicker;
 
+import org.jetbrains.annotations.Nullable;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -61,8 +63,10 @@ public class ItemWUT extends ItemWT implements ICurioItem {
     }
 
     @Override
+    @Nullable
     public MenuType<?> getMenuType(ItemStack stack) {
-        return WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack)).menuType();
+        var definition = WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(stack));
+        return definition == null ? null : definition.menuType();
     }
 
     @Override
@@ -108,7 +112,8 @@ public class ItemWUT extends ItemWT implements ICurioItem {
     }
 
     public IConfigManager getConfigManager(ItemStack target) {
-        return WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(target)).item().getConfigManager(target);
+        var definition = WUTHandler.wirelessTerminals.get(WUTHandler.getCurrentTerminal(target));
+        return definition == null ? super.getConfigManager(target) : definition.item().getConfigManager(target);
     }
 
     public void curioTick(SlotContext slotContext, ItemStack stack) {

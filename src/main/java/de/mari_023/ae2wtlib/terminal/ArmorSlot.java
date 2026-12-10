@@ -7,7 +7,6 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.InventoryMenu;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -31,8 +30,16 @@ public class ArmorSlot extends AppEngSlot {
 
     public boolean mayPlace(ItemStack stack) {
         return armor == Armor.OFFHAND
-                || (playerInventory.canPlaceItem(armor.invSlot, stack) && stack.getItem() instanceof ArmorItem aItem
-                        && aItem.getEquipmentSlot().equals(armor.equipmentSlot));
+                || (playerInventory.canPlaceItem(armor.invSlot, stack)
+                        && stack.canEquip(armor.equipmentSlot, playerInventory.player));
+    }
+
+    @Override
+    public boolean mayPickup(net.minecraft.world.entity.player.Player player) {
+        ItemStack stack = getItem();
+        return (stack.isEmpty() || player.isCreative()
+                || !net.minecraft.world.item.enchantment.EnchantmentHelper.hasBindingCurse(stack))
+                && super.mayPickup(player);
     }
 
     public enum Armor {
