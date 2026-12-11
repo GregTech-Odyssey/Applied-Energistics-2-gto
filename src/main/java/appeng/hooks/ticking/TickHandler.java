@@ -217,6 +217,9 @@ public final class TickHandler {
 
         this.blockEntities.removeLevel(level);
         this.callQueue.remove(level);
+        if (level instanceof Level l) {
+            appeng.util.FakePlayer.clearLevel(l);
+        }
     }
 
     /**

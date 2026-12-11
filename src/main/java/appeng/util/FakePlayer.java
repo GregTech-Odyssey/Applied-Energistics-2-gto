@@ -33,4 +33,8 @@ public final class FakePlayer {
         FAKE_PLAYERS.put(level, p);
         return p;
     }
+
+    public static void clearLevel(Level level) {
+        FAKE_PLAYERS.remove(level);
+    }
 }
