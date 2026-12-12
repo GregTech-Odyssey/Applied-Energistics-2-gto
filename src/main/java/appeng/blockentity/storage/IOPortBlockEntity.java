@@ -344,6 +344,8 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
             destination = cellInv;
         }
 
+        if (src.isInfinite() || destination.isInfinite()) return itemsToMove;
+
         var energy = grid.getEnergyService();
         boolean didStuff;
 

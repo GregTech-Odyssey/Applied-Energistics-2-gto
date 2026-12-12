@@ -31,6 +31,12 @@ public final class SupplierStorage implements MEStorage {
     }
 
     @Override
+    public boolean isInfinite() {
+        var delegate = supplier.get();
+        return delegate != null && delegate.isInfinite();
+    }
+
+    @Override
     public boolean supportsKeyType(AEKeyType<?> type) {
         var delegate = supplier.get();
         return delegate != null && delegate.supportsKeyType(type);

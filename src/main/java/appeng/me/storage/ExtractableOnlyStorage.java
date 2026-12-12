@@ -26,6 +26,11 @@ public final class ExtractableOnlyStorage implements MEStorage {
     }
 
     @Override
+    public boolean isInfinite() {
+        return storage.isInfinite();
+    }
+
+    @Override
     public boolean supportsKeyType(AEKeyType<?> type) {
         return storage.supportsKeyType(type);
     }

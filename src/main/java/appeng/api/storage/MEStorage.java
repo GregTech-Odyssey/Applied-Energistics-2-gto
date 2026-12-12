@@ -84,6 +84,13 @@ public interface MEStorage {
     boolean supportsKeyType(AEKeyType<?> type);
 
     /**
+     * Whether this storage represents an inexhaustible source or destination.
+     */
+    default boolean isInfinite() {
+        return false;
+    }
+
+    /**
      * 一次AEKeyMap.get() 记为 1
      */
     int operationTime();

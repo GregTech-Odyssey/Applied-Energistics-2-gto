@@ -108,6 +108,20 @@ public final class NetworkStorage implements MEStorage {
         this.cache = new KeyCounter();
     }
 
+    @Override
+    public boolean isInfinite() {
+        if (getInUse) return false;
+        getInUse = true;
+        for (var it = storages.keySet().iterator(); it.hasNext();) {
+            if (it.next().isInfinite()) {
+                getInUse = false;
+                return true;
+            }
+        }
+        getInUse = false;
+        return false;
+    }
+
     public void mount(int priority, MEStorage inventory) {
         var operation = new MountOperation(priority, inventory);
         if (mountsInUse) {

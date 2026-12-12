@@ -305,6 +305,17 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
         private int nextOutput;
 
         @Override
+        public boolean isInfinite() {
+            for (var target : CapabilityP2PTunnelPart.this.getOutputs()) {
+                try (var capabilityGuard = target.getAdjacentCapability()) {
+                    var storage = capabilityGuard.getStorage(StorageAccess.INSERT);
+                    if (storage != null && storage.isInfinite()) return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
         public int operationTime() {
             var opt = 0;
             for (var target : CapabilityP2PTunnelPart.this.getOutputs()) {
@@ -374,6 +385,18 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
 
         @org.jetbrains.annotations.Nullable
         private AvailableStacksCache cache;
+
+        @Override
+        public boolean isInfinite() {
+            for (var tunnel : inputTunnels()) {
+                var target = (P) tunnel;
+                try (var capabilityGuard = target.getAdjacentCapability()) {
+                    var storage = capabilityGuard.getStorage(StorageAccess.EXTRACT);
+                    if (storage != null && storage.isInfinite()) return true;
+                }
+            }
+            return false;
+        }
 
         @Override
         public int operationTime() {

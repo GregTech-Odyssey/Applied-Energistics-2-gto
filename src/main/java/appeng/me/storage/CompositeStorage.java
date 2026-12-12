@@ -155,6 +155,16 @@ public class CompositeStorage implements KeyTypedStorage, ITickingMonitor {
     }
 
     @Override
+    public boolean isInfinite() {
+        if (items != null && items.isInfinite()) return true;
+        if (fluids != null && fluids.isInfinite()) return true;
+        for (var other : others) {
+            if (other != null && other.isInfinite()) return true;
+        }
+        return false;
+    }
+
+    @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
         var storage = storageFor(what);
         if (storage == null) {

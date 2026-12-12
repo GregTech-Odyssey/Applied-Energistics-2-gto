@@ -48,6 +48,11 @@ class CreativeCellInventory implements StorageCell {
     }
 
     @Override
+    public boolean isInfinite() {
+        return true;
+    }
+
+    @Override
     public boolean supportsKeyType(AEKeyType<?> type) {
         return true;
     }
