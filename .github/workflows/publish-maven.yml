@@ -14,5 +14,14 @@ permissions:
 
 jobs:
   publish:
+    if: github.event_name == 'push'
     uses: GregTech-Odyssey/GradlePublishPlugin/.github/workflows/maven-publish.yml@main
+    secrets: inherit
+
+  republish:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      actions: read
+      contents: read
+    uses: GregTech-Odyssey/GradlePublishPlugin/.github/workflows/maven-republish.yml@main
     secrets: inherit
