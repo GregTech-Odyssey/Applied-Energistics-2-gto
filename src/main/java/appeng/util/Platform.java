@@ -26,7 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import com.google.common.annotations.VisibleForTesting;
-import com.mojang.authlib.GameProfile;
+import com.suried.gtoutils.level.SharedFakePlayer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -286,12 +286,7 @@ public class Platform {
 
     public static Player getFakePlayer(ServerLevel level, @Nullable UUID playerUuid) {
         Objects.requireNonNull(level);
-
-        if (playerUuid == null) {
-            playerUuid = FakePlayer.DEFAULT_UUID;
-        }
-
-        return FakePlayer.get(level, new GameProfile(playerUuid, "[AE2]"));
+        return SharedFakePlayer.get(level);
     }
 
     public static Direction rotateAround(Direction forward, Direction axis) {

@@ -56,6 +56,13 @@ description="A build of Applied Energistics 2 maintained for the GregTech Odysse
     ordering="AFTER"
     side="BOTH"
 
+[[dependencies.ae2]]
+    modId="gtoutils"
+    mandatory=true
+    versionRange="[26.12.1,)"
+    ordering="AFTER"
+    side="BOTH"
+
 [[mods]]
 modId="ae2wtlib"
 version="15.3.3-gto"
