@@ -4,14 +4,14 @@
 
 ## 规范引用（硬性）
 
-本仓与 GTOCore 属同一项目组，Java/Kotlin 改动遵循同一套编码规范，改动前必读：
+本仓与 GTOCore、GTM 属同一项目组，Java/Kotlin 改动遵循 GTOCore 权威编码规范。改动前必读：
 
 | 文档 | 作用 |
 |---|---|
-| [`../GTOCore-Main/CODING_GUIDELINES.md`](../GTOCore-Main/CODING_GUIDELINES.md) | **权威编码规范**：术语、容器规范、非容器规范、物品库存 IO、编解码、网络同步、事件注册等 |
-| [`../GTOCore-Main/AGENTS.md`](../GTOCore-Main/AGENTS.md) | 团队协作约定、任务路由与构建校验流程 |
+| [`CODING_GUIDELINES.md`](https://github.com/GregTech-Odyssey/GTOCore-Main/blob/0.6.0/CODING_GUIDELINES.md) | **权威编码规范**：术语、容器规范、非容器规范、物品库存 IO、编解码、网络同步、事件注册等 |
+| [`AGENTS.md`](https://github.com/GregTech-Odyssey/GTOCore-Main/blob/0.6.0/AGENTS.md) | 团队协作约定、任务路由与构建校验流程 |
 
-首次编辑或审查 Java/Kotlin 代码前，必须打开 `CODING_GUIDELINES.md` 中与改动相关的章节；改动完成后再按实际 diff 复查一遍。它是性能与正确性约束，不是可选建议。
+首次编辑或审查 Java/Kotlin 代码前，必须打开 GitHub 上 GTOCore-Main `0.6.0` 分支的 `CODING_GUIDELINES.md` 中与改动相关的章节；改动完成后再按实际 diff 复查一遍。它是性能与正确性约束，不是可选建议。
 
 ### 本仓最容易踩的几条（摘自规范，改动自查用）
 
