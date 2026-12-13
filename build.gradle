@@ -113,7 +113,6 @@ dependencies {
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     modImplementation("curse.maven:glodium-957920:5006780")
-    modImplementation("curse.maven:merequester-688367:5689932")
 
     modImplementation("top.theillusivec4.curios:curios-forge:5.14.1+${project.minecraft_version}")
 
@@ -279,6 +278,9 @@ legacyForge {
         ae2 {
             sourceSet sourceSets.main
         }
+        merequester {
+            sourceSet sourceSets.main
+        }
         ae2wtlib {
             sourceSet sourceSets.main
         }
@@ -403,7 +405,7 @@ artifacts {
 spotless {
 
     java {
-        target('src/*/java/appeng/**/*.java', 'src/*/java/com/gto/ae/**/*.java', 'src/*/java/de/mari_023/ae2wtlib/**/*.java', 'src/*/java/com/ultramega/ae2insertexportcard/**/*.java')
+        target('src/*/java/com/almostreliable/merequester/**/*.java', 'src/*/java/appeng/**/*.java', 'src/*/java/com/gto/ae/**/*.java', 'src/*/java/de/mari_023/ae2wtlib/**/*.java', 'src/*/java/com/ultramega/ae2insertexportcard/**/*.java')
 
         endWithNewline()
         indentWithSpaces()

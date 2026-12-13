@@ -6,7 +6,7 @@ displayURL="https://github.com/GregTech-Odyssey/Applied-Energistics-2-gto"
 logoFile="logo.png"
 #credits="Thanks for this example mod goes to Java"
 authors="TeamAppliedEnergistics"
-license="LGPL-3.0 (AE2) / MIT (AE2WTLib, AE2 Insert Export Card) - see GitHub repository for details"
+license="LGPL-3.0 (AE2, ME Requester) / MIT (AE2WTLib, AE2 Insert Export Card) - see GitHub repository for details"
 
 [[mods]]
 modId="ae2"
@@ -132,3 +132,17 @@ description="Adds Insert and Export Upgrade Cards for AE2 wireless terminals. Me
     versionRange="*"
     ordering="AFTER"
     side="BOTH"
+
+[[mods]]
+modId="merequester"
+version="1.20.1-1.2.1"
+displayName="ME Requester"
+authors="Almost Reliable"
+description="Keeps resources in stock in an ME network. Integrated into AE2 GTO Edition."
+
+[[dependencies.merequester]]
+modId="ae2"
+mandatory=true
+versionRange="[15,)"
+ordering="AFTER"
+side="BOTH"

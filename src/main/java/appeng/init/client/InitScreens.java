@@ -21,6 +21,10 @@ package appeng.init.client;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
+import com.almostreliable.merequester.client.RequesterScreen;
+import com.almostreliable.merequester.client.RequesterTerminalScreen;
+import com.almostreliable.merequester.requester.RequesterMenu;
+import com.almostreliable.merequester.terminal.RequesterTerminalMenu;
 import com.google.common.annotations.VisibleForTesting;
 
 import net.minecraft.client.Minecraft;
@@ -101,6 +105,8 @@ public final class InitScreens {
 
     public static void init() {
         // spotless:off
+        register(RequesterMenu.TYPE, RequesterScreen::new, "/screens/requester.json");
+        register(RequesterTerminalMenu.TYPE, RequesterTerminalScreen<RequesterTerminalMenu>::new, "/screens/requester_terminal.json");
         register(QNBMenu.TYPE, QNBScreen::new, "/screens/qnb.json");
         register(SkyChestMenu.TYPE, SkyChestScreen::new, "/screens/sky_chest.json");
         register(ChestMenu.TYPE, ChestScreen::new, "/screens/chest.json");
