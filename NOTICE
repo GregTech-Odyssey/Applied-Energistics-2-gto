@@ -29,3 +29,11 @@ AE2 Insert Export Card (Merged):
   License: MIT (full copyright and permission notice in licenses/LICENSE-ae2insertexportcard).
   Included source: com.ultramega.ae2insertexportcard and assets/data under ae2insertexportcard.
   Modified for Applied Energistics 2 GTO Edition (zero-mixin integration, 1.21.1 UI/assets port, inventory/fluid/crafting fixes).
+
+ME Requester (Merged):
+  Original authors: Almost Reliable and contributors.
+  Upstream source: https://github.com/AlmostReliable/merequester
+  Based on version: 1.2.1 (1.20.1-forge, commit 411e55d25c434352eae45468097db940517d00a8, mod ID: merequester).
+  License: GNU LGPL v3.0 (see licenses/LICENSE-merequester).
+  Included source: com.almostreliable.merequester, assets and data under merequester, and AE2 screen and part resources.
+  Modified by GregTech Odyssey on 2026-12-13 for direct registration, request scheduling, network synchronization and UI integration.

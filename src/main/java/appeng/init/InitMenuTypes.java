@@ -21,6 +21,9 @@ package appeng.init;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.almostreliable.merequester.requester.RequesterMenu;
+import com.almostreliable.merequester.terminal.RequesterTerminalMenu;
+
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraftforge.registries.IForgeRegistry;
@@ -47,6 +50,7 @@ public final class InitMenuTypes {
 
     public static void init(IForgeRegistry<MenuType<?>> registry) {
         registerAll(registry,
+                RequesterMenu.TYPE, RequesterTerminalMenu.TYPE,
                 CellWorkbenchMenu.TYPE,
                 ChestMenu.TYPE,
                 CondenserMenu.TYPE,

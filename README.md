@@ -16,6 +16,7 @@
 
 ### 核心改动与特色
 
+- **内置 ME Requester**：保留请求器与请求终端的注册 ID，库存充足时休眠，终端按槽位同步变更。同步协议已升级至 2，客户端与服务端需同时更新并移除独立版 ME Requester。
 - **内置合并 AE2WTLib**：直接整合 `AE2WTLib 15.3.3`（无线终端、无线通用终端 WUT、跨维度量子桥支持等，模组 ID 保持 `ae2wtlib`），移除冲突 Mixin 并优化热路径与内存占用。
 - **内置合并 AE2 Insert Export Card**：以零 Mixin 方式整合 `AE2 Insert Export Card 1.3.0`（为无线终端提供输入卡与输出卡升级，模组 ID 保持 `ae2insertexportcard`），移植 1.21.1 界面与材质，并修复库存/流体过滤、合成状态隔离与缓存生命周期等问题。
 - **移植 AE2 1.21.1 新版 UI**：引入 1.21.1 风格的界面控件、配色与大号滚动条、石板风通知（Toast）以及整合升级卡/奇点/视图元件的可滚动侧边面板，并优化界面渲染开销。
@@ -36,7 +37,7 @@
 ### 模组信息与依赖
 
 - **适用版本**：Minecraft `1.20.1` · Forge `47.1.3+` · **Java 21**
-- **模组 ID**：`ae2`（同时内置提供 `ae2wtlib` 与 `ae2insertexportcard`），上游 Java 包名与资源命名空间保持兼容；GTO 团队新增扩展位于 `com.gto.ae.*`。
+- **模组 ID**：`ae2`（同时内置提供 `ae2wtlib`、`ae2insertexportcard` 与 `merequester`），上游 Java 包名与资源命名空间保持兼容；GTO 团队新增扩展位于 `com.gto.ae.*`。
 - **必需前置**：
   - [EMI GTO Edition](https://github.com/GregTech-Odyssey/EMI-gto)（`emi >= 1.1.26`）
   - **Curios API**（内置 `ae2wtlib` 必需）
@@ -84,6 +85,7 @@ Windows 环境下使用 `.\gradlew.bat` 并将 `JAVA_HOME` 指向 JDK 21。代�
 
 - **Applied Energistics 2 API**：MIT
 - **Applied Energistics 2（及本修改版主体）**：GNU LGPL v3.0 — 见 [LICENSE](LICENSE)
+- **ME Requester（已合并）**：Almost Reliable 及贡献者，基于 1.2.1，见 [LGPL-3.0](licenses/LICENSE-merequester)。
 - **AE2WTLib（已合并）**：MIT — 见 [licenses/LICENSE-ae2wtlib](licenses/LICENSE-ae2wtlib)
 - **AE2 Insert Export Card（已合并）**：MIT — 见 [licenses/LICENSE-ae2insertexportcard](licenses/LICENSE-ae2insertexportcard)
 - **贴图与模型**：CC BY-NC-SA 3.0
@@ -104,6 +106,7 @@ Windows 环境下使用 `.\gradlew.bat` 并将 `JAVA_HOME` 指向 JDK 21。代�
 
 ### Key Changes & Features
 
+- **ME Requester** keeps the original IDs, sleeps when stocked and syncs changed slots. Protocol 2 requires updating both sides and removing the standalone ME Requester jar.
 - **Merged AE2WTLib**: Directly integrates `AE2WTLib 15.3.3` (wireless terminals, Wireless Universal Terminal / WUT, cross-dimensional quantum bridge support, etc., keeping mod ID `ae2wtlib`), replacing conflicting mixins with direct hooks and optimizing hot paths and memory usage.
 - **Merged AE2 Insert Export Card**: Directly integrates `AE2 Insert Export Card 1.3.0` with zero mixins (adding Insert and Export Upgrade Cards for wireless terminals, keeping mod ID `ae2insertexportcard`), porting 1.21.1 UI/assets and fixing inventory/fluid filtering, crafting state isolation, and cache lifecycle issues.
 - **AE2 1.21.1 UI Backport**: Ports 1.21.1 UI widgets, styling, large scrollbars, slate-style toasts, and a unified scrollable side panel combining upgrades, singularity, and view cell slots, along with render hot-path optimizations.
@@ -124,7 +127,7 @@ Windows 环境下使用 `.\gradlew.bat` 并将 `JAVA_HOME` 指向 JDK 21。代�
 ### Mod Info & Dependencies
 
 - **Target Environment**: Minecraft `1.20.1` · Forge `47.1.3+` · **Java 21**
-- **Mod ID**: `ae2` (also provides `ae2wtlib` and `ae2insertexportcard`). Upstream Java packages and resource namespaces remain compatible; GTO extensions live under `com.gto.ae.*`.
+- **Mod ID**: `ae2` (also provides `ae2wtlib`, `ae2insertexportcard` and `merequester`). Upstream Java packages and resource namespaces remain compatible; GTO extensions live under `com.gto.ae.*`.
 - **Required Dependencies**:
   - [EMI GTO Edition](https://github.com/GregTech-Odyssey/EMI-gto) (`emi >= 1.1.26`)
   - **Curios API** (required by the merged `ae2wtlib`)
@@ -179,6 +182,7 @@ See [NOTICE](NOTICE) for consolidated attributions bundled with the mod jar.
 * AE2WTLib (Merged)
   - (c) 2021 mari_023 et al
   - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](licenses/LICENSE-ae2wtlib)
+* [ME Requester 1.2.1](https://github.com/AlmostReliable/merequester/tree/411e55d25c434352eae45468097db940517d00a8) by Almost Reliable and contributors, modified by GregTech Odyssey on 2026-12-13 under [LGPL-3.0](licenses/LICENSE-merequester).
 * AE2 Insert Export Card (Merged)
   - (c) 2024 Starforcraft
   - [![License](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](licenses/LICENSE-ae2insertexportcard)

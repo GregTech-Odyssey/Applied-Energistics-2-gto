@@ -143,6 +143,7 @@ public class BlockTagsProvider extends IntrinsicHolderTagsProvider<Block> implem
                 tag(desiredTag).add(block.block());
             }
         }
+        tag(BlockTags.MINEABLE_WITH_PICKAXE).add(com.almostreliable.merequester.Registration.REQUESTER.block());
 
     }
 
