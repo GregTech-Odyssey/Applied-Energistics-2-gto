@@ -9,6 +9,7 @@ import com.ultramega.ae2insertexportcard.container.UpgradeContainerMenu;
 import com.ultramega.ae2insertexportcard.network.UpgradeUpdateMessage;
 import com.ultramega.ae2insertexportcard.util.UpgradeType;
 
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -21,7 +22,6 @@ import appeng.api.config.Settings;
 import appeng.api.upgrades.Upgrades;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.implementations.AESubScreen;
-import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.ServerSettingToggleButton;
 import appeng.client.gui.widgets.SettingToggleButton;
@@ -40,8 +40,6 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
             "textures/gui/mass_select.png");
 
     private final UpgradeType type;
-    private final int indexColor;
-    private final int overlayColor;
 
     private final SettingToggleButton<FuzzyMode> fuzzyMode;
 
@@ -51,8 +49,6 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
             Component title, ScreenStyle style) {
         super(containerMenu, playerInventory, title, style);
         this.type = type;
-        this.indexColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
-        this.overlayColor = style.getColor(PaletteColor.SELECTION_COLOR).toARGB();
         this.selectedInventorySlots = containerMenu.getSelectedInventorySlots();
         this.widgets.add("upgrades",
                 new UpgradesPanel(menu.getSlots(SlotSemantics.UPGRADE), this::getCompatibleUpgrades));
@@ -82,13 +78,14 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
 
             if (slot instanceof FakeSlot) {
                 if (type != UpgradeType.INSERT) {
-                    renderSlotHighlight(graphics, slot, true, i - 3 + 1);
+                    renderSlotHighlight(graphics, type, font, slot.x + leftPos, slot.y + topPos, true, i - 3 + 1);
                 }
             } else if (i >= 18 && selectedInventorySlots.length > index) {
                 if (selectedInventorySlots[index] >= 1) {
-                    renderSlotHighlight(graphics, slot, true, selectedInventorySlots[index]);
+                    renderSlotHighlight(graphics, type, font, slot.x + leftPos, slot.y + topPos, true,
+                            selectedInventorySlots[index]);
                 } else if (selectedInventorySlots[index] == 0) {
-                    renderSlotHighlight(graphics, slot, false, -1);
+                    renderSlotHighlight(graphics, type, font, slot.x + leftPos, slot.y + topPos, false, -1);
                 }
             }
         }
@@ -155,9 +152,8 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
         }
     }
 
-    private void renderSlotHighlight(GuiGraphics graphics, Slot slot, boolean checked, int filterIndex) {
-        int x = slot.x + leftPos;
-        int y = slot.y + topPos;
+    public static void renderSlotHighlight(GuiGraphics graphics, UpgradeType type, Font font, int x, int y,
+            boolean checked, int filterIndex) {
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 300.0F);
 
@@ -165,10 +161,9 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
             if (type == UpgradeType.INSERT) {
                 graphics.blit(CHECKMARK, x, y, 0, 0, 16, 16, 16, 16);
             } else {
+                graphics.pose().scale(0.5f, 0.5f, 1);
                 var label = String.valueOf(filterIndex);
-                boolean occupied = slot.hasItem();
-                graphics.drawString(font, label, x + 16 - font.width(label), y,
-                        occupied ? overlayColor : indexColor, occupied);
+                graphics.drawString(font, label, (x + 16) * 2 - font.width(label), y * 2, 0xFF00FF00);
             }
         } else {
             graphics.blit(XMARK, x, y, 0, 0, 16, 16, 16, 16);
