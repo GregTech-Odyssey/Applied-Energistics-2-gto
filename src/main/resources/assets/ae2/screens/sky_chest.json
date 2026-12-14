@@ -15,8 +15,7 @@
   "text": {
     "dialog_title": {
       "text": {
-        "translate": "gui.ae2.SkyChest",
-        "color": "#575e54"
+        "translate": "gui.ae2.SkyChest"
       },
       "position": {
         "left": 8,
@@ -25,8 +24,7 @@
     },
     "player_inventory_title": {
       "text": {
-        "translate": "container.inventory",
-        "color": "#575e54"
+        "translate": "container.inventory"
       },
       "position": {
         "left": 8,

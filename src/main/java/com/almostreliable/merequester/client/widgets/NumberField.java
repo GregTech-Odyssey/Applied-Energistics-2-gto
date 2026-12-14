@@ -24,6 +24,7 @@ import net.minecraft.network.chat.Component;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEKey;
 import appeng.client.gui.MathExpressionParser;
+import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.ConfirmableTextField;
 import appeng.client.gui.widgets.NumberEntryWidget;
@@ -38,11 +39,11 @@ public class NumberField extends ConfirmableTextField {
     private static final int WIDTH = 52;
     private static final int HEIGHT = 12;
 
-    private static final int TEXT_COLOR = 0xFF_FFFF;
-    private static final int ERROR_COLOR = 0xFF_0000;
-
     private static final int MIN_VALUE = 0;
 
+    private final int textColor;
+    private final int errorColor;
+    private final int unitColor;
     private final String name;
     private final DecimalFormat decimalFormat;
 
@@ -54,6 +55,9 @@ public class NumberField extends ConfirmableTextField {
     NumberField(int x, int y, String name, ScreenStyle style, BooleanSupplier onConfirm) {
         super(style, Minecraft.getInstance().font, x, y, WIDTH, HEIGHT);
         this.name = name;
+        textColor = style.getColor(PaletteColor.TEXTFIELD_TEXT).toARGB();
+        errorColor = style.getColor(PaletteColor.TEXTFIELD_ERROR).toARGB();
+        unitColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
 
         decimalFormat = new DecimalFormat("#.######", new DecimalFormatSymbols());
         decimalFormat.setParseBigDecimal(true);
@@ -85,7 +89,7 @@ public class NumberField extends ConfirmableTextField {
                 "B",
                 getX() + WIDTH - PADDING,
                 getY(),
-                0x54_5454,
+                unitColor,
                 false);
     }
 
@@ -111,7 +115,7 @@ public class NumberField extends ConfirmableTextField {
                     tooltip.add(Component.literal("= " + decimalFormat.format(value)));
             }
         }
-        setTextColor(parsedValue.isPresent() ? TEXT_COLOR : ERROR_COLOR);
+        setTextColor(parsedValue.isPresent() ? textColor : errorColor);
         setTooltipMessage(tooltip);
     }
 
@@ -174,10 +178,6 @@ public class NumberField extends ConfirmableTextField {
         isFluid = fluid;
         displayed = -1;
         validate();
-        if (isFluid) {
-            setWidth(WIDTH - PADDING - 10);
-        } else {
-            setWidth(WIDTH);
-        }
+        resize(isFluid ? WIDTH - PADDING : WIDTH, HEIGHT);
     }
 }
