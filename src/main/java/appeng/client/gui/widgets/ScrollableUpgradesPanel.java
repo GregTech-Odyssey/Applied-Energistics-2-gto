@@ -60,12 +60,7 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
     private static final int WIDTH_SCROLLABLE = 30;
     private static final int HIDDEN_SLOT_POS = -9999;
 
-    private static final int COLOR_OUTER_BORDER = 0xFF413F54;
     private static final int DEFAULT_BORDER_COLOR = 0xFFF2F2F2;
-    private static final int COLOR_BODY = 0xFFCBCCD4;
-    private static final int COLOR_SHADOW = 0xFF878FA5;
-    private static final int COLOR_SLOT_TOP = 0xFF9A9FB4;
-    private static final int COLOR_SLOT_BG = 0xFFADB0C4;
 
     public record SlotGroup(List<Slot> slots, Supplier<List<Component>> tooltipSupplier) {
         public static SlotGroup ofUpgrades(List<Slot> slots, IUpgradeableObject upgradeableObject) {
@@ -82,7 +77,12 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
 
     private int x;
     private int y;
-    private int borderColor = DEFAULT_BORDER_COLOR;
+    private int borderColor;
+    private int outerBorderColor;
+    private int bodyColor;
+    private int shadowColor;
+    private int slotTopColor;
+    private int slotBackgroundColor;
 
     public ScrollableUpgradesPanel(List<SlotGroup> groups) {
         this(groups, DEFAULT_MAX_VISIBLE_ROWS);
@@ -107,7 +107,13 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
 
     @Override
     public void populateScreen(Consumer<AbstractWidget> addWidget, Rect2i bounds, AEBaseScreen<?> screen) {
-        this.borderColor = screen.getStyle().getColorOrDefault(PaletteColor.UPGRADES_BORDER, DEFAULT_BORDER_COLOR);
+        var style = screen.getStyle();
+        borderColor = style.getColorOrDefault(PaletteColor.UPGRADES_BORDER, DEFAULT_BORDER_COLOR);
+        outerBorderColor = style.getColorOrDefault(PaletteColor.UPGRADES_OUTER_BORDER, 0xFF413F54);
+        bodyColor = style.getColorOrDefault(PaletteColor.UPGRADES_BODY, 0xFFCBCCD4);
+        shadowColor = style.getColorOrDefault(PaletteColor.UPGRADES_SHADOW, 0xFF878FA5);
+        slotTopColor = style.getColorOrDefault(PaletteColor.UPGRADES_SLOT_TOP, 0xFF9A9FB4);
+        slotBackgroundColor = style.getColorOrDefault(PaletteColor.UPGRADES_SLOT_BG, 0xFFADB0C4);
     }
 
     private void refreshEnabledSlots() {
@@ -213,18 +219,18 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
         int oy = bounds.getY() + this.y;
 
         // Outer dark border (left open at dx=0 to merge with terminal wall)
-        guiGraphics.fill(ox + 1, oy, ox + panelWidth, oy + 1, COLOR_OUTER_BORDER);
-        guiGraphics.fill(ox + panelWidth - 1, oy + 1, ox + panelWidth, oy + panelHeight - 1, COLOR_OUTER_BORDER);
-        guiGraphics.fill(ox + 1, oy + panelHeight - 1, ox + panelWidth, oy + panelHeight, COLOR_OUTER_BORDER);
+        guiGraphics.fill(ox + 1, oy, ox + panelWidth, oy + 1, outerBorderColor);
+        guiGraphics.fill(ox + panelWidth - 1, oy + 1, ox + panelWidth, oy + panelHeight - 1, outerBorderColor);
+        guiGraphics.fill(ox + 1, oy + panelHeight - 1, ox + panelWidth, oy + panelHeight, outerBorderColor);
 
         // Panel body
-        guiGraphics.fill(ox, oy + 2, ox + panelWidth - 2, oy + panelHeight - 4, COLOR_BODY);
+        guiGraphics.fill(ox, oy + 2, ox + panelWidth - 2, oy + panelHeight - 4, bodyColor);
 
         // Panel inner highlights & bottom shadow
         guiGraphics.fill(ox + 1, oy + 1, ox + panelWidth - 1, oy + 2, borderColor);
         guiGraphics.fill(ox + panelWidth - 2, oy + 2, ox + panelWidth - 1, oy + panelHeight - 4, borderColor);
         guiGraphics.fill(ox + 1, oy + panelHeight - 4, ox + panelWidth - 1, oy + panelHeight - 3, borderColor);
-        guiGraphics.fill(ox + 1, oy + panelHeight - 3, ox + panelWidth - 1, oy + panelHeight - 1, COLOR_SHADOW);
+        guiGraphics.fill(ox + 1, oy + panelHeight - 3, ox + panelWidth - 1, oy + panelHeight - 1, shadowColor);
 
         // Slot column white frame
         int frameTop = oy + SLOT_Y_OFFSET - 1;
@@ -237,9 +243,9 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
         // Individual slot backgrounds
         for (int row = 0; row < visibleRows; row++) {
             int sy = oy + SLOT_Y_OFFSET + row * SLOT_SIZE;
-            guiGraphics.fill(ox + SLOT_X_OFFSET, sy, ox + SLOT_X_OFFSET + SLOT_INNER_SIZE, sy + 1, COLOR_SLOT_TOP);
+            guiGraphics.fill(ox + SLOT_X_OFFSET, sy, ox + SLOT_X_OFFSET + SLOT_INNER_SIZE, sy + 1, slotTopColor);
             guiGraphics.fill(ox + SLOT_X_OFFSET, sy + 1, ox + SLOT_X_OFFSET + SLOT_INNER_SIZE, sy + SLOT_INNER_SIZE,
-                    COLOR_SLOT_BG);
+                    slotBackgroundColor);
         }
 
         // Scrollbar track
@@ -249,7 +255,7 @@ public final class ScrollableUpgradesPanel implements ICompositeWidget {
                     borderColor);
             guiGraphics.fill(ox + TRACK_X_OFFSET - 1, frameTop + 1, ox + TRACK_X_OFFSET, frameBottom, borderColor);
             guiGraphics.fill(ox + TRACK_X_OFFSET + 3, frameTop + 1, ox + TRACK_X_OFFSET + 4, frameBottom, borderColor);
-            guiGraphics.fill(ox + TRACK_X_OFFSET, frameTop + 1, ox + TRACK_X_OFFSET + 3, frameBottom, COLOR_SLOT_TOP);
+            guiGraphics.fill(ox + TRACK_X_OFFSET, frameTop + 1, ox + TRACK_X_OFFSET + 3, frameBottom, slotTopColor);
         }
     }
 
