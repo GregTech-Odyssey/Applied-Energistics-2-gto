@@ -20,6 +20,7 @@ import dev.emi.emi.api.widget.WidgetHolder;
 
 import appeng.api.config.CondenserOutput;
 import appeng.blockentity.misc.CondenserBlockEntity;
+import appeng.client.gui.Icon;
 import appeng.core.AppEng;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
@@ -51,18 +52,19 @@ class EmiCondenserRecipe extends BasicEmiRecipe {
         var background = AppEng.makeId("textures/guis/condenser.png");
         widgets.addTexture(background, 0, 0, 96, 48, 48, 25);
 
-        var statesLocation = AppEng.makeId("textures/guis/states.png");
-        widgets.addTexture(statesLocation, 4, 28, 14, 14, 241, 81);
-        widgets.addTexture(statesLocation, 80, 28, 16, 16, 240, 240);
+        var trash = Icon.BACKGROUND_TRASH;
+        widgets.addTexture(Icon.TEXTURE, 4, 28, 14, 14, trash.x + 1, trash.y + 1);
 
         widgets.addAnimatedTexture(background, 72, 0, 6, 18, 176, 0,
                 2000, false, true, false);
 
-        if (type == CondenserOutput.MATTER_BALLS) {
-            widgets.addTexture(statesLocation, 80, 28, 14, 14, 16, 112);
-        } else if (type == CondenserOutput.SINGULARITY) {
-            widgets.addTexture(statesLocation, 80, 28, 14, 14, 32, 112);
-        }
+        var button = Icon.TOOLBAR_BUTTON_BACKGROUND;
+        widgets.addTexture(Icon.TEXTURE, 80, 28, 16, 16, button.x, button.y,
+                button.width, button.height, Icon.TEXTURE_WIDTH, Icon.TEXTURE_HEIGHT);
+        var mode = type == CondenserOutput.MATTER_BALLS
+                ? Icon.CONDENSER_OUTPUT_MATTER_BALL
+                : Icon.CONDENSER_OUTPUT_SINGULARITY;
+        widgets.addTexture(Icon.TEXTURE, 80, 28, mode.width, mode.height, mode.x, mode.y);
         widgets.addTooltipText(getTooltip(type), 80, 28, 16, 16);
 
         widgets.addSlot(output, 56, 26).drawBack(false).recipeContext(this);

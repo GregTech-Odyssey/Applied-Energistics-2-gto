@@ -47,7 +47,7 @@ class EmiInscriberRecipe extends BasicEmiRecipe {
 
         widgets.addTexture(background, 0, 0, 105, 54, 36, 20);
 
-        widgets.addAnimatedTexture(background, 100, 19, 6, 18, 177, 0,
+        widgets.addAnimatedTexture(background, 99, 19, 6, 18, 176, 0,
                 2000, false, true, false);
 
         widgets.addSlot(EmiIngredient.of(recipe.getTopOptional()), 2, 2)
