@@ -30,7 +30,12 @@ public enum PaletteColor {
     BUTTON_TEXT(true),
     BUTTON_TEXT_HOVER(true),
     BUTTON_TEXT_DISABLED(true),
-    UPGRADES_BORDER(true);
+    UPGRADES_BORDER(true),
+    UPGRADES_OUTER_BORDER(true),
+    UPGRADES_BODY(true),
+    UPGRADES_SHADOW(true),
+    UPGRADES_SLOT_TOP(true),
+    UPGRADES_SLOT_BG(true);
 
     private final boolean optional;
 
