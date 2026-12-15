@@ -3,6 +3,15 @@
   "includes": ["../common/common.json", "../common/player_inventory.json"],
   "helpTopic": "items-blocks-machines/terminals.md#pattern-access-terminal-ui",
   "text": {
+    "player_inventory_title": {
+      "text": {
+        "translate": "container.inventory"
+      },
+      "position": {
+        "left": 8,
+        "bottom": 97
+      }
+    },
     "dialog_title": {
       "text": {
         "translate": "ae2.gto_extension.facility_management_short"
@@ -16,12 +25,12 @@
   "slots": {
     "PLAYER_INVENTORY": {
       "left": 8,
-      "bottom": 85,
+      "bottom": 86,
       "grid": "BREAK_AFTER_9COLS"
     },
     "PLAYER_HOTBAR": {
       "left": 8,
-      "bottom": 27,
+      "bottom": 28,
       "grid": "HORIZONTAL"
     }
   },

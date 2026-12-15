@@ -161,8 +161,9 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
             if (type == UpgradeType.INSERT) {
                 graphics.blit(CHECKMARK, x, y, 0, 0, 16, 16, 16, 16);
             } else {
-                graphics.drawString(font, String.valueOf(filterIndex),
-                        x + 16 - font.width(String.valueOf(filterIndex)), y, 0xFF00FF00);
+                graphics.pose().scale(0.5f, 0.5f, 1);
+                var label = String.valueOf(filterIndex);
+                graphics.drawString(font, label, (x + 16) * 2 - font.width(label), y * 2, 0xFF00FF00);
             }
         } else {
             graphics.blit(XMARK, x, y, 0, 0, 16, 16, 16, 16);
