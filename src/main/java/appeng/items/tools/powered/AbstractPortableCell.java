@@ -219,11 +219,9 @@ public abstract class AbstractPortableCell extends AEBasePoweredItem
         }
 
         var other = slot.getItem();
-        if (other.isEmpty()) {
-            return true;
+        if (!other.isEmpty() && !player.level().isClientSide()) {
+            tryInsertFromPlayerOwnedItem(player, stack, other);
         }
-
-        tryInsertFromPlayerOwnedItem(player, stack, other);
         return true;
     }
 
@@ -242,7 +240,9 @@ public abstract class AbstractPortableCell extends AEBasePoweredItem
             return false;
         }
 
-        tryInsertFromPlayerOwnedItem(player, stack, other);
+        if (!player.level().isClientSide()) {
+            tryInsertFromPlayerOwnedItem(player, stack, other);
+        }
         return true;
     }
 
