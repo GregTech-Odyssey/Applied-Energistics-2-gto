@@ -7,6 +7,7 @@ import com.almostreliable.merequester.client.RequestSlot;
 import com.almostreliable.merequester.platform.Platform;
 import com.google.common.primitives.Ints;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.item.ItemStack;
@@ -104,7 +105,7 @@ public final class DropTargets {
             while (stack.what() instanceof AEItemKey aik && GenericStack.unwrapItemStack(aik.toStack()) != null) {
                 stack = GenericStack.unwrapItemStack(aik.toStack());
             }
-            search.setValue(stack.what().getDisplayName().getString());
+            search.setValue(ChatFormatting.stripFormatting(stack.what().getDisplayName().getString()));
             return true;
         }
     }

@@ -4,6 +4,8 @@ import com.google.common.base.Strings;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.ChatFormatting;
+
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.stack.FluidEmiStack;
 import dev.emi.emi.api.stack.ItemEmiStack;
@@ -51,7 +53,7 @@ class EmiItemListModAdapter implements ItemListModAdapter {
         // that always returns an empty stack, which would skip fluids entirely.
         for (var stack : hovered.getStack().getEmiStacks()) {
             if ((stack instanceof ItemEmiStack || stack instanceof FluidEmiStack) && !stack.isEmpty()) {
-                return stack.getName().getString();
+                return ChatFormatting.stripFormatting(stack.getName().getString());
             }
         }
 
