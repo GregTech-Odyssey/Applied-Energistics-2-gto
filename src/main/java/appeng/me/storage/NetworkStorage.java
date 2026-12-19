@@ -25,8 +25,11 @@ import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.network.chat.Component;
 
+import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
@@ -45,6 +48,10 @@ public final class NetworkStorage implements MEStorage {
     // they're being iterated, and recursive extract/insert/list operations.
     private boolean mountsInUse;
     private boolean getInUse;
+    private boolean scanningType;
+    private static int typeScanDepth;
+    private static boolean typeScanCycleHit;
+    private static final boolean[] EMPTY_FLAGS = new boolean[0];
 
     /**
      * 某个类型的挂载列表，以及与 {@link #storages} 下标对齐的查询去重令牌（{@link StorageQuery#tokenOf}）。
@@ -186,15 +193,7 @@ public final class NetworkStorage implements MEStorage {
 
     @Override
     public boolean supportsKeyType(AEKeyType<?> type) {
-        if (getInUse) {
-            return false;
-        }
-        getInUse = true;
-        try {
-            return getTypeMounts(type).storages.length > 0;
-        } finally {
-            getInUse = false;
-        }
+        return getTypeMounts(type).storages.length > 0;
     }
 
     @Override
@@ -224,27 +223,203 @@ public final class NetworkStorage implements MEStorage {
             storageByType.clear();
         }
         var mounts = storageByType.get(type.uid);
-        if (mounts == null) {
-            mounts = scanTypeMounts(type);
-            storageByType.put(type.uid, mounts);
-        }
-        return mounts;
+        return mounts != null ? mounts : computeTypeMounts(type, version);
     }
 
-    private TypeMounts scanTypeMounts(AEKeyType<?> type) {
+    @Nullable
+    private TypeMounts getCachedTypeMounts(AEKeyType<?> type, long version) {
+        if (storageByTypeVersion != version) {
+            storageByTypeVersion = version;
+            storageByType.clear();
+            return null;
+        }
+        return storageByType.get(type.uid);
+    }
+
+    @Nullable
+    private static NetworkStorage unwrapNetwork(MEStorage storage) {
+        var current = storage;
+        while (current instanceof DelegatingMEInventory delegating) {
+            var delegate = delegating.getDelegate();
+            if (delegate == null) {
+                return null;
+            }
+            current = delegate;
+        }
+        return current instanceof NetworkStorage network ? network : null;
+    }
+
+    private TypeMounts computeTypeMounts(AEKeyType<?> type, long version) {
+        if (scanningType) {
+            typeScanCycleHit = true;
+            return TypeMounts.EMPTY;
+        }
         var mounts = priorityInventory;
         var size = mounts.size();
         if (size == 0) {
+            storageByType.put(type.uid, TypeMounts.EMPTY);
             return TypeMounts.EMPTY;
         }
         var storages = new ObjectArrayList<MEStorage>(size);
-        for (var i = 0; i < size; i++) {
-            var storage = mounts.get(i).storage;
-            if (storage.supportsKeyType(type)) {
-                storages.add(storage);
+        boolean prevCycleHit = typeScanCycleHit;
+        if (typeScanDepth == 0) {
+            typeScanCycleHit = false;
+        }
+        typeScanDepth++;
+        scanningType = true;
+        try {
+            for (var i = 0; i < size; i++) {
+                var storage = mounts.get(i).storage;
+                var nested = unwrapNetwork(storage);
+                if (nested != null) {
+                    var cached = nested.getCachedTypeMounts(type, version);
+                    if (cached == null) {
+                        scanningType = false;
+                        return computeTypeMountsGraph(type, version);
+                    }
+                    if (cached.storages.length > 0) {
+                        storages.add(storage);
+                    }
+                } else if (storage.supportsKeyType(type)) {
+                    storages.add(storage);
+                }
+            }
+            var result = storages.isEmpty() ? TypeMounts.EMPTY : new TypeMounts(storages.toArray(MEStorage[]::new));
+            if (!typeScanCycleHit && StorageQuery.topologyVersion() == version) {
+                storageByTypeVersion = version;
+                storageByType.put(type.uid, result);
+            }
+            return result;
+        } finally {
+            scanningType = false;
+            typeScanDepth--;
+            if (typeScanDepth > 0) {
+                typeScanCycleHit |= prevCycleHit;
+            } else {
+                typeScanCycleHit = false;
             }
         }
-        return storages.isEmpty() ? TypeMounts.EMPTY : new TypeMounts(storages.toArray(MEStorage[]::new));
+    }
+
+    private TypeMounts computeTypeMountsGraph(AEKeyType<?> type, long version) {
+        var nodeIndex = new Reference2IntOpenHashMap<NetworkStorage>();
+        nodeIndex.defaultReturnValue(-1);
+        var nodes = new ObjectArrayList<NetworkStorage>();
+        var reverseEdges = new ObjectArrayList<IntArrayList>();
+        var mountSupported = new ObjectArrayList<boolean[]>();
+        var supported = new BooleanArrayList();
+        var queue = new IntArrayList();
+
+        nodeIndex.put(this, 0);
+        nodes.add(this);
+        reverseEdges.add(new IntArrayList());
+        supported.add(false);
+
+        for (int idx = 0; idx < nodes.size(); idx++) {
+            var node = nodes.get(idx);
+            var mounts = node.priorityInventory;
+            var size = mounts.size();
+            var flags = size == 0 ? EMPTY_FLAGS : new boolean[size];
+            mountSupported.add(flags);
+            if (size == 0) {
+                continue;
+            }
+            boolean nodeSupported = false;
+            node.scanningType = true;
+            try {
+                for (int j = 0; j < size; j++) {
+                    var storage = mounts.get(j).storage;
+                    var target = unwrapNetwork(storage);
+                    if (target == null) {
+                        if (storage.supportsKeyType(type)) {
+                            flags[j] = true;
+                            nodeSupported = true;
+                        }
+                    } else {
+                        var cached = target.getCachedTypeMounts(type, version);
+                        if (cached != null) {
+                            if (cached.storages.length > 0) {
+                                nodeSupported = true;
+                            }
+                        } else {
+                            int targetIdx = nodeIndex.getInt(target);
+                            if (targetIdx < 0) {
+                                targetIdx = nodes.size();
+                                nodeIndex.put(target, targetIdx);
+                                nodes.add(target);
+                                reverseEdges.add(new IntArrayList());
+                                supported.add(false);
+                            }
+                            if (targetIdx != idx) {
+                                reverseEdges.get(targetIdx).add(idx);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                node.scanningType = false;
+            }
+            if (nodeSupported) {
+                supported.set(idx, true);
+                queue.add(idx);
+            }
+        }
+
+        for (int head = 0; head < queue.size(); head++) {
+            int v = queue.getInt(head);
+            var callers = reverseEdges.get(v);
+            for (int i = 0, n = callers.size(); i < n; i++) {
+                int u = callers.getInt(i);
+                if (!supported.getBoolean(u)) {
+                    supported.set(u, true);
+                    queue.add(u);
+                }
+            }
+        }
+
+        boolean canCache = !typeScanCycleHit && StorageQuery.topologyVersion() == version;
+        TypeMounts rootResult = TypeMounts.EMPTY;
+        var selected = new ObjectArrayList<MEStorage>();
+        for (int idx = 0, n = nodes.size(); idx < n; idx++) {
+            var node = nodes.get(idx);
+            var mounts = node.priorityInventory;
+            var size = mounts.size();
+            TypeMounts tm;
+            if (size == 0) {
+                tm = TypeMounts.EMPTY;
+            } else {
+                selected.clear();
+                var flags = mountSupported.get(idx);
+                for (int j = 0; j < size; j++) {
+                    var storage = mounts.get(j).storage;
+                    var target = unwrapNetwork(storage);
+                    boolean ok;
+                    if (target == null) {
+                        ok = flags[j];
+                    } else {
+                        int targetIdx = nodeIndex.getInt(target);
+                        if (targetIdx >= 0) {
+                            ok = supported.getBoolean(targetIdx);
+                        } else {
+                            var cached = target.getCachedTypeMounts(type, version);
+                            ok = cached != null && cached.storages.length > 0;
+                        }
+                    }
+                    if (ok) {
+                        selected.add(storage);
+                    }
+                }
+                tm = selected.isEmpty() ? TypeMounts.EMPTY : new TypeMounts(selected.toArray(MEStorage[]::new));
+            }
+            if (canCache) {
+                node.storageByTypeVersion = version;
+                node.storageByType.put(type.uid, tm);
+            }
+            if (idx == 0) {
+                rootResult = tm;
+            }
+        }
+        return rootResult;
     }
 
     @Override
