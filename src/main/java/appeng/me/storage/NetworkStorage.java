@@ -117,7 +117,8 @@ public final class NetworkStorage implements MEStorage {
 
     @Override
     public boolean isInfinite() {
-        if (getInUse) return false;
+        if (getInUse)
+            return false;
         getInUse = true;
         for (var it = storages.keySet().iterator(); it.hasNext();) {
             if (it.next().isInfinite()) {
