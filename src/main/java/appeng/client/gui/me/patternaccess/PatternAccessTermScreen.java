@@ -156,6 +156,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     private boolean gto$filterDuplicates;
     private boolean gto$filterInvalid;
     private boolean gto$batchMoveMode;
+    private boolean gto$hasRevisions;
     private final AEKeyIntMap<AEKey> gto$outputCounts = new AEKeyIntMap<>();
     private final LongArrayList gto$selectedContainers = new LongArrayList();
     private final IntArrayList gto$selectedSlots = new IntArrayList();
@@ -221,6 +222,10 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                 ExtendedLangs.PatternBatchMove.text(),
                 ExtendedLangs.PatternBatchMoveDesc.text(),
                 state -> {
+                    if (state && !gto$hasRevisions) {
+                        menu.getPlayer().displayClientMessage(ExtendedLangs.PatternBatchMoveUnavailable.text(), false);
+                        return;
+                    }
                     this.gto$batchMoveMode = state;
                     if (!state) {
                         this.gto$clearSelection();
@@ -558,6 +563,8 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
 
     public void clear() {
         this.byId.clear();
+        gto$hasRevisions = false;
+        gto$batchMoveMode = false;
         this.gto$clearSelection();
         this.gto$outputCounts.clear();
         // invalid caches on refresh
@@ -570,6 +577,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             PatternContainerGroup group,
             int inventorySize,
             Int2ObjectMap<ItemStack> slots, int revision) {
+        gto$hasRevisions = revision != 0;
         var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
         var previous = this.byId.put(inventoryId, record);
         if (previous != null) {

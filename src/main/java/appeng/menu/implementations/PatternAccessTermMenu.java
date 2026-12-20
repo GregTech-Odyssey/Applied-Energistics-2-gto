@@ -20,6 +20,7 @@ package appeng.menu.implementations;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
@@ -61,6 +62,7 @@ import appeng.util.inv.FilteredInternalInventory;
 import appeng.util.inv.filter.IAEItemFilter;
 
 import com.gto.ae.api.config.ExtendedSettings;
+import com.gto.ae.core.localization.ExtendedLangs;
 import com.gto.ae.menu.ShowMolecularAssembler;
 
 /**
@@ -148,6 +150,12 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         sendClientAction(ACTION_BATCH_MOVE, sb.toString());
     }
 
+    private void rejectBatchMove() {
+        var message = ExtendedLangs.PatternBatchMoveRejected;
+        getPlayer().displayClientMessage(
+                Component.translatableWithFallback(message.getTranslationKey(), message.getEnglishText()), false);
+    }
+
     private void handleBatchMove(String payload) {
         if (isClientSide() || payload == null || payload.isEmpty()) {
             return;
@@ -182,6 +190,10 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             if (colon <= cursor || colon >= end - 1)
                 return;
             int revisionSep = payload.indexOf(':', colon + 1);
+            if (revisionSep < 0 || revisionSep >= end) {
+                rejectBatchMove();
+                return;
+            }
             if (revisionSep <= colon + 1 || revisionSep >= end - 1)
                 return;
             final int revision;
@@ -196,9 +208,12 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             }
             var src = this.byId.get(srcId);
             if (src == null || src.server == target.server || src.container.getGrid() != grid
-                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size()
-                    || revision != src.revisions[slot])
+                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size())
                 return;
+            if (revision == 0 || revision != src.revisions[slot]) {
+                rejectBatchMove();
+                return;
+            }
             for (int i = 0; i < srcSlots.size(); i++) {
                 if (srcTrackers.get(i).server == src.server && srcSlots.getInt(i) == slot)
                     return;

@@ -117,6 +117,8 @@
   "ae2.gto_extension.open_gui_of_this_facility_tooltip": "打开该设施的GUI界面以查看其详细信息或进行交互",
   "ae2.gto_extension.pattern_batch_move": "批量移动样板",
   "ae2.gto_extension.pattern_batch_move_desc": "左键选样板（Shift 全选该供应器），点击目标供应器空槽批量移动",
+  "ae2.gto_extension.pattern_batch_move_rejected": "样板已变化或版本不兼容，请重新选择并确认双方 AE2 版本一致",
+  "ae2.gto_extension.pattern_batch_move_unavailable": "批量移动需要服务端支持槽位版本，请更新 AE2 并重新打开终端",
   "ae2.gto_extension.pattern_content_access_terminal": "样板内容管理终端",
   "ae2.gto_extension.pattern_filter_duplicates": "仅显示重复样板",
   "ae2.gto_extension.pattern_filter_duplicates_desc": "高亮并筛选主产物重复的样板",

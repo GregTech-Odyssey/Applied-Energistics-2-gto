@@ -200,6 +200,10 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     PatternFilterInvalid("仅显示失效样板", "Show invalid patterns only"),
     PatternFilterInvalidDesc("筛选无法解码的失效样板", "Filter patterns that failed to decode"),
     PatternBatchMove("批量移动样板", "Batch move patterns"),
+    PatternBatchMoveUnavailable("批量移动需要服务端支持槽位版本，请更新 AE2 并重新打开终端",
+            "Batch moves require slot revisions. Update AE2 on the server and reopen the terminal."),
+    PatternBatchMoveRejected("样板已变化或版本不兼容，请重新选择并确认双方 AE2 版本一致",
+            "Patterns changed or versions differ. Reselect patterns and check that both sides use the same AE2 version."),
     PatternBatchMoveDesc("左键选样板（Shift 全选该供应器），点击目标供应器空槽批量移动",
             "Left-click patterns to select (Shift-click selects provider), click an empty target slot to move"),;
 
