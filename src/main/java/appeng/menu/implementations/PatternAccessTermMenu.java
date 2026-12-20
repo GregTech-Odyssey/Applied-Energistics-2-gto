@@ -32,6 +32,8 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
@@ -66,6 +68,9 @@ import com.gto.ae.menu.ShowMolecularAssembler;
  * @see PatternAccessTermScreen
  */
 public class PatternAccessTermMenu extends AEBaseMenu {
+
+    private static final String ACTION_BATCH_MOVE = "gto_batch_move";
+    private static final int MAX_BATCH_MOVE_COUNT = 256;
 
     private static final ResourceLocation EX_ASSEMBLER_ID = new ResourceLocation("expatternprovider",
             "ex_molecular_assembler");
@@ -120,6 +125,163 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             this.createPlayerInventorySlots(ip);
         }
         gtolib$showMolecularAssembler = ShowMolecularAssembler.ALL;
+        registerClientAction(ACTION_BATCH_MOVE, String.class, this::handleBatchMove);
+    }
+
+    public void batchMovePatterns(long targetInventoryId, long[] srcInventoryIds, int[] srcSlots) {
+        if (srcInventoryIds.length == 0 || srcInventoryIds.length != srcSlots.length) {
+            return;
+        }
+        int count = Math.min(srcInventoryIds.length, MAX_BATCH_MOVE_COUNT);
+        var sb = new StringBuilder(count * 16 + 24);
+        sb.append(targetInventoryId).append(';');
+        for (int i = 0; i < count; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(srcInventoryIds[i]).append(':').append(srcSlots[i]);
+        }
+        sendClientAction(ACTION_BATCH_MOVE, sb.toString());
+    }
+
+    private void handleBatchMove(String payload) {
+        if (isClientSide() || payload == null || payload.isEmpty()) {
+            return;
+        }
+        int sep = payload.indexOf(';');
+        if (sep <= 0 || sep >= payload.length() - 1) {
+            return;
+        }
+        final long targetId;
+        try {
+            targetId = Long.parseLong(payload.substring(0, sep));
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        var target = this.byId.get(targetId);
+        var grid = getGrid();
+        if (target == null || grid == null || target.container.getGrid() != grid || !isVisible(target.container)) {
+            return;
+        }
+        var level = getPlayer().level();
+
+        var srcTrackers = new ObjectArrayList<ContainerTracker>();
+        var srcSlots = new IntArrayList();
+        var srcStacks = new ObjectArrayList<ItemStack>();
+        var seenSourceKeys = new LongArrayList();
+
+        int cursor = sep + 1;
+        int len = payload.length();
+        while (cursor < len && srcSlots.size() < MAX_BATCH_MOVE_COUNT) {
+            int comma = payload.indexOf(',', cursor);
+            int end = comma == -1 ? len : comma;
+            int colon = payload.indexOf(':', cursor);
+            if (colon > cursor && colon < end - 1) {
+                try {
+                    long srcId = Long.parseLong(payload.substring(cursor, colon));
+                    int slot = Integer.parseInt(payload.substring(colon + 1, end));
+                    if (srcId != targetId && slot >= 0) {
+                        var src = this.byId.get(srcId);
+                        if (src != null && src.container.getGrid() == grid && isVisible(src.container)
+                                && slot < src.server.size()) {
+                            long dedupKey = (srcId << 16) ^ (slot & 0xFFFFL);
+                            boolean duplicate = false;
+                            for (int i = 0; i < seenSourceKeys.size(); i++) {
+                                if (seenSourceKeys.getLong(i) == dedupKey
+                                        && srcTrackers.get(i) == src && srcSlots.getInt(i) == slot) {
+                                    duplicate = true;
+                                    break;
+                                }
+                            }
+                            if (!duplicate) {
+                                var stack = src.server.getStackInSlot(slot);
+                                if (!stack.isEmpty() && stack.getCount() == 1
+                                        && PatternDetailsHelper.isEncodedPattern(stack)
+                                        && PatternDetailsHelper.decodePattern(stack, level, false) != null) {
+                                    seenSourceKeys.add(dedupKey);
+                                    srcTrackers.add(src);
+                                    srcSlots.add(slot);
+                                    srcStacks.add(stack.copy());
+                                }
+                            }
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                    return;
+                }
+            }
+            if (comma == -1) {
+                break;
+            }
+            cursor = comma + 1;
+        }
+
+        int moveCount = srcSlots.size();
+        if (moveCount == 0) {
+            return;
+        }
+
+        // Pre-reserve target empty slots before mutating any inventory.
+        var targetInv = target.server;
+        var filter = new PatternSlotFilter();
+        var reservedTargetSlots = new IntArrayList(moveCount);
+        int targetSize = targetInv.size();
+        int searchFrom = 0;
+        for (int i = 0; i < moveCount; i++) {
+            var stack = srcStacks.get(i);
+            int foundSlot = -1;
+            for (int s = searchFrom; s < targetSize; s++) {
+                if (targetInv.getStackInSlot(s).isEmpty() && filter.allowInsert(targetInv, s, stack)
+                        && targetInv.insertItem(s, stack, true).isEmpty()) {
+                    foundSlot = s;
+                    searchFrom = s + 1;
+                    break;
+                }
+            }
+            if (foundSlot < 0) {
+                // Not enough space in target container: abort entire batch cleanly.
+                return;
+            }
+            reservedTargetSlots.add(foundSlot);
+        }
+
+        // Snapshot target slots so any unexpected failure rolls back atomically.
+        var targetSnapshots = new ItemStack[moveCount];
+        for (int i = 0; i < moveCount; i++) {
+            targetSnapshots[i] = targetInv.getStackInSlot(reservedTargetSlots.getInt(i)).copy();
+        }
+
+        int writtenTargets = 0;
+        int clearedSources = 0;
+        try {
+            for (int i = 0; i < moveCount; i++) {
+                int dstSlot = reservedTargetSlots.getInt(i);
+                var remainder = targetInv.insertItem(dstSlot, srcStacks.get(i).copy(), false);
+                if (!remainder.isEmpty()) {
+                    throw new IllegalStateException("Target rejected pre-validated pattern at slot " + dstSlot);
+                }
+                writtenTargets++;
+            }
+            for (int i = 0; i < moveCount; i++) {
+                srcTrackers.get(i).server.setItemDirect(srcSlots.getInt(i), ItemStack.EMPTY);
+                clearedSources++;
+            }
+        } catch (Throwable t) {
+            int rollbackTargets = Math.min(writtenTargets + 1, moveCount);
+            for (int i = 0; i < rollbackTargets; i++) {
+                targetInv.setItemDirect(reservedTargetSlots.getInt(i), targetSnapshots[i]);
+            }
+            int rollbackSources = writtenTargets < moveCount ? 0 : Math.min(clearedSources + 1, moveCount);
+            for (int i = 0; i < rollbackSources; i++) {
+                srcTrackers.get(i).server.setItemDirect(srcSlots.getInt(i), srcStacks.get(i));
+            }
+            AELog.warn("Rolled back batch pattern move to container %s", target.container);
+            AELog.warn(t);
+            return;
+        }
+
+        updatePatterns = true;
+        broadcastPatternChange();
     }
 
     @Override

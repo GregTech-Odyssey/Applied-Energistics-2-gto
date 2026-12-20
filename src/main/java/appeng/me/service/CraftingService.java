@@ -296,9 +296,18 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
     }
 
     public long insertIntoCpus(AEKey what, long amount, Actionable type) {
+        if (amount <= 0 || this.craftingCPUClusters.isEmpty()) {
+            return 0;
+        }
         long inserted = 0;
         for (var cpu : this.craftingCPUClusters) {
+            if (!cpu.craftingLogic.hasJob()) {
+                continue;
+            }
             inserted += cpu.craftingLogic.insert(what, amount - inserted, type);
+            if (inserted >= amount) {
+                return inserted;
+            }
         }
 
         return inserted;
@@ -380,6 +389,9 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
     public ICraftingSubmitResult submitJob(ICraftingPlan job, ICraftingRequester requestingMachine, ICraftingCPU target,
             boolean prioritizePower, IActionSource src) {
         if (src.player().isEmpty() && job.simulation()) {
+            return CraftingSubmitResult.INCOMPLETE_PLAN;
+        }
+        if (!job.missingItems().isEmpty() && job.patternTimes().isEmpty() && job.emittedItems().isEmpty()) {
             return CraftingSubmitResult.INCOMPLETE_PLAN;
         }
 
@@ -481,9 +493,15 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
 
     @Override
     public long getRequestedAmount(AEKey what) {
+        if (this.craftingCPUClusters.isEmpty()) {
+            return 0;
+        }
         long requested = 0;
 
         for (CraftingCPUCluster cluster : this.craftingCPUClusters) {
+            if (!cluster.craftingLogic.hasJob()) {
+                continue;
+            }
             requested += cluster.craftingLogic.getWaitingFor(what);
         }
 

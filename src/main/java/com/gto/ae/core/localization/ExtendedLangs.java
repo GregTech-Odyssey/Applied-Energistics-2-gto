@@ -194,7 +194,14 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     TerminalFreezeUpdatesOn("终端内容已冻结，仅在放入或取出物品时更新（点击以取消冻结）",
             "Terminal content is frozen and only updates when items are inserted or extracted (click to unfreeze)"),
     TerminalFreezeUpdatesOff("冻结终端内容，使其不随ME网络的变化而更新",
-            "Freeze the terminal content so that it no longer updates with changes in the ME network"),;
+            "Freeze the terminal content so that it no longer updates with changes in the ME network"),
+    PatternFilterDuplicates("仅显示重复样板", "Show duplicate patterns only"),
+    PatternFilterDuplicatesDesc("高亮并筛选主产物重复的样板", "Highlight and filter patterns with duplicate primary outputs"),
+    PatternFilterInvalid("仅显示失效样板", "Show invalid patterns only"),
+    PatternFilterInvalidDesc("筛选无法解码的失效样板", "Filter patterns that failed to decode"),
+    PatternBatchMove("批量移动样板", "Batch move patterns"),
+    PatternBatchMoveDesc("左键选样板（Shift 全选该供应器），点击目标供应器空槽批量移动",
+            "Left-click patterns to select (Shift-click selects provider), click an empty target slot to move"),;
 
     private final String enText;
     private final String cnText;

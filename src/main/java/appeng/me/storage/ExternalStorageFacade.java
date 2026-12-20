@@ -18,6 +18,8 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.*;
@@ -360,7 +362,15 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
     }
 
     private static class ItemHandlerFacade extends ExternalStorageFacade {
+        private static final int INDEX_MIN_SLOTS = 9;
+
         private final IItemHandler handler;
+        @Nullable
+        private AEKeyObjectMap<AEItemKey, IntArrayList> activeSlots;
+        @Nullable
+        private AEKeyObjectMap<AEItemKey, IntArrayList> rebuildSlots;
+        private boolean indexValid;
+        private int lastObservedSlot = -1;
 
         public ItemHandlerFacade(IItemHandler handler) {
             this.handler = handler;
@@ -385,7 +395,11 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         @Nullable
         @Override
         public final GenericStack getStackInSlot(int slot) {
-            return GenericStack.fromItemStack(handler.getStackInSlot(slot));
+            var stack = handler.getStackInSlot(slot);
+            if (!stack.isEmpty()) {
+                this.lastObservedSlot = slot;
+            }
+            return GenericStack.fromItemStack(stack);
         }
 
         @Override
@@ -417,19 +431,79 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 return 0;
             }
 
-            return amount - remaining.getCount();
+            int inserted = amount - remaining.getCount();
+            if (!simulate && inserted > 0) {
+                this.indexValid = false;
+            }
+            return inserted;
         }
 
         @Override
         public int extractExternal(AEKey what, int amount, Actionable mode) {
-            if (!(what instanceof AEItemKey itemKey)) {
+            if (!(what instanceof AEItemKey itemKey) || amount <= 0) {
+                return 0;
+            }
+
+            var handler = this.handler;
+            int slotCount = handler.getSlots();
+            if (slotCount <= 0) {
                 return 0;
             }
 
             int totalExtracted = 0;
+            int observed = this.lastObservedSlot;
+            if (observed >= 0 && observed < slotCount) {
+                int extracted = extractFromHandler(handler, observed, itemKey, amount, mode);
+                totalExtracted += extracted;
+                if (totalExtracted == amount) {
+                    if (mode == Actionable.MODULATE) {
+                        this.indexValid = false;
+                    }
+                    return totalExtracted;
+                }
+            }
 
-            var handler = this.handler;
-            for (int i = 0; i < handler.getSlots(); i++) {
+            var index = this.indexValid ? this.activeSlots : null;
+            if (index != null) {
+                var candidates = index.get(itemKey);
+                if (candidates != null) {
+                    for (int i = 0, n = candidates.size(); i < n; i++) {
+                        int slot = candidates.getInt(i);
+                        if (slot == observed || slot < 0 || slot >= slotCount) {
+                            continue;
+                        }
+                        int extracted = extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                        totalExtracted += extracted;
+                        if (totalExtracted == amount) {
+                            if (mode == Actionable.MODULATE) {
+                                this.indexValid = false;
+                            }
+                            return totalExtracted;
+                        }
+                    }
+                }
+                if (mode == Actionable.MODULATE) {
+                    // MODULATE can safely scan remaining slots to top up anything inserted after last index rebuild.
+                    for (int i = 0; i < slotCount; i++) {
+                        int extracted = extractFromHandler(handler, i, itemKey, amount - totalExtracted, mode);
+                        totalExtracted += extracted;
+                        if (totalExtracted == amount) {
+                            break;
+                        }
+                    }
+                    if (totalExtracted > 0) {
+                        this.indexValid = false;
+                    }
+                    return totalExtracted;
+                }
+                // SIMULATE must not add candidate totals to a full scan (would double-count candidate slots).
+                totalExtracted = 0;
+            } else if (mode == Actionable.SIMULATE && totalExtracted > 0) {
+                // SIMULATE fallback: restart from 0 so observed slot is not counted twice.
+                totalExtracted = 0;
+            }
+
+            for (int i = 0; i < slotCount; i++) {
                 int extracted = extractFromHandler(handler, i, itemKey, amount - totalExtracted, mode);
                 totalExtracted += extracted;
 
@@ -439,6 +513,9 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 }
             }
 
+            if (mode == Actionable.MODULATE && totalExtracted > 0) {
+                this.indexValid = false;
+            }
             return totalExtracted;
         }
 
@@ -544,6 +621,18 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         public void getAvailableStacks(KeyCounter out, boolean extractableOnly) {
             var handler = this.handler;
             var slots = handler.getSlots();
+            boolean buildIndex = slots >= INDEX_MIN_SLOTS;
+            AEKeyObjectMap<AEItemKey, IntArrayList> target = null;
+            if (buildIndex) {
+                target = this.rebuildSlots;
+                if (target == null) {
+                    target = this.rebuildSlots = new AEKeyObjectMap<>();
+                } else {
+                    for (var it = target.reference2ObjectEntrySet().fastIterator(); it.hasNext();) {
+                        it.next().getValue().clear();
+                    }
+                }
+            }
             for (int i = 0; i < slots; i++) {
                 var stack = handler.getStackInSlot(i);
                 var count = stack.getCount();
@@ -551,7 +640,29 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                     continue;
                 if (extractableOnly && handler.extractItem(i, 1, true).isEmpty())
                     continue;
-                out.add(AEItemKey.of(stack), count);
+                var key = AEItemKey.of(stack);
+                out.add(key, count);
+                if (target != null) {
+                    var list = target.get(key);
+                    if (list == null) {
+                        list = new IntArrayList(2);
+                        target.put(key, list);
+                    }
+                    list.add(i);
+                }
+            }
+            if (target != null) {
+                for (var it = target.reference2ObjectEntrySet().fastIterator(); it.hasNext();) {
+                    if (it.next().getValue().isEmpty()) {
+                        it.remove();
+                    }
+                }
+                var previousActive = this.activeSlots;
+                this.activeSlots = target;
+                this.rebuildSlots = previousActive;
+                this.indexValid = true;
+            } else {
+                this.indexValid = false;
             }
         }
 

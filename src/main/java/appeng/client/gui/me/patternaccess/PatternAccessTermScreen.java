@@ -48,13 +48,18 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 import appeng.api.config.Settings;
 import appeng.api.config.ShowPatternProviders;
 import appeng.api.config.TerminalStyle;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.implementations.blockentities.PatternContainerGroup;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyIntMap;
+import appeng.api.stacks.AEKeySet;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
@@ -62,6 +67,7 @@ import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.Scrollbar;
 import appeng.client.gui.widgets.ServerSettingToggleButton;
 import appeng.client.gui.widgets.SettingToggleButton;
+import appeng.client.gui.widgets.ToggleButton;
 import appeng.client.guidebook.document.LytRect;
 import appeng.client.guidebook.render.SimpleRenderContext;
 import appeng.core.AEConfig;
@@ -73,6 +79,7 @@ import appeng.helpers.InventoryAction;
 import appeng.menu.implementations.PatternAccessTermMenu;
 
 import com.gto.ae.api.config.ExtendedSettings;
+import com.gto.ae.client.gui.IconsExtended;
 import com.gto.ae.client.gui.widgets.ExpandableToggleButton;
 import com.gto.ae.core.localization.ExtendedLangs;
 import com.gto.ae.menu.ShowMolecularAssembler;
@@ -145,6 +152,16 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     private final Scrollbar scrollbar;
     private final AETextField searchField;
     private final ExpandableToggleButton<ShowMolecularAssembler> gtolib$showMolecularAssembler;
+    private final ToggleButton gto$duplicateFilterButton;
+    private final ToggleButton gto$invalidFilterButton;
+    private final ToggleButton gto$batchMoveButton;
+    private boolean gto$filterDuplicates;
+    private boolean gto$filterInvalid;
+    private boolean gto$batchMoveMode;
+    private final AEKeySet<AEKey> gto$duplicateOutputs = new AEKeySet<>();
+    private boolean gto$duplicateIndexDirty = true;
+    private final LongArrayList gto$selectedContainers = new LongArrayList();
+    private final IntArrayList gto$selectedSlots = new IntArrayList();
 
     private int visibleRows = 0;
 
@@ -176,6 +193,43 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                 ShowMolecularAssembler.ALL,
                 ExpandableToggleButton::sendToServer, ExpandableToggleButton.LayoutDirection.LEFT);
         this.addToLeftToolbar(gtolib$showMolecularAssembler);
+
+        this.gto$duplicateFilterButton = new ToggleButton(
+                IconsExtended.FILTER_BOTH,
+                IconsExtended.FILTER_NONE,
+                ExtendedLangs.PatternFilterDuplicates.text(),
+                ExtendedLangs.PatternFilterDuplicatesDesc.text(),
+                state -> {
+                    this.gto$filterDuplicates = state;
+                    this.cachedSearches.clear();
+                    this.refreshList();
+                });
+        this.addToLeftToolbar(this.gto$duplicateFilterButton);
+
+        this.gto$invalidFilterButton = new ToggleButton(
+                IconsExtended.WORLING_STATUS_BUSY,
+                IconsExtended.WORLING_STATUS_NONE,
+                ExtendedLangs.PatternFilterInvalid.text(),
+                ExtendedLangs.PatternFilterInvalidDesc.text(),
+                state -> {
+                    this.gto$filterInvalid = state;
+                    this.cachedSearches.clear();
+                    this.refreshList();
+                });
+        this.addToLeftToolbar(this.gto$invalidFilterButton);
+
+        this.gto$batchMoveButton = new ToggleButton(
+                IconsExtended.ENCODING_TO_INVENTORY,
+                IconsExtended.VIEW_UNLOCKED,
+                ExtendedLangs.PatternBatchMove.text(),
+                ExtendedLangs.PatternBatchMoveDesc.text(),
+                state -> {
+                    this.gto$batchMoveMode = state;
+                    if (!state) {
+                        this.gto$clearSelection();
+                    }
+                });
+        this.addToLeftToolbar(this.gto$batchMoveButton);
     }
 
     @Override
@@ -219,15 +273,33 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                                 (i + 1) * SLOT_SIZE);
                         this.menu.slots.add(slot);
 
-                        // Indicate invalid patterns
+                        // Indicate invalid, duplicate, and batch-selected patterns
                         var pattern = container.getInventory().getStackInSlot(offset + col);
-                        if (!pattern.isEmpty() && PatternDetailsHelper.decodePattern(pattern, level, false) == null) {
+                        if (!pattern.isEmpty()) {
+                            var decoded = PatternDetailsHelper.decodePattern(pattern, level, false);
+                            if (decoded == null) {
+                                guiGraphics.fill(
+                                        slot.x,
+                                        slot.y,
+                                        slot.x + 16,
+                                        slot.y + 16,
+                                        0x7fff0000);
+                            } else if (this.gto$duplicateOutputs.contains(decoded.getPrimaryOutput().what())) {
+                                guiGraphics.fill(
+                                        slot.x,
+                                        slot.y,
+                                        slot.x + 16,
+                                        slot.y + 16,
+                                        0x55ffaa00);
+                            }
+                        }
+                        if (this.gto$batchMoveMode && this.gto$isSelected(container.getServerId(), offset + col)) {
                             guiGraphics.fill(
                                     slot.x,
                                     slot.y,
                                     slot.x + 16,
                                     slot.y + 16,
-                                    0x7fff0000);
+                                    0x663399ff);
                         }
                     }
                 } else if (row instanceof GroupHeaderRow(PatternContainerGroup group)) {
@@ -349,6 +421,38 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     @Override
     protected void slotClicked(Slot slot, int slotIdx, int mouseButton, ClickType clickType) {
         if (slot instanceof PatternSlot machineSlot) {
+            if (this.gto$batchMoveMode) {
+                if (mouseButton == 1) {
+                    this.gto$clearSelection();
+                    return;
+                }
+                long serverId = machineSlot.getMachineInv().getServerId();
+                var stack = machineSlot.getItem();
+                if (stack.isEmpty()) {
+                    if (!this.gto$selectedSlots.isEmpty()) {
+                        boolean hasOtherContainer = false;
+                        for (int i = 0, n = this.gto$selectedContainers.size(); i < n; i++) {
+                            if (this.gto$selectedContainers.getLong(i) != serverId) {
+                                hasOtherContainer = true;
+                                break;
+                            }
+                        }
+                        if (hasOtherContainer) {
+                            this.menu.batchMovePatterns(
+                                    serverId,
+                                    this.gto$selectedContainers.toLongArray(),
+                                    this.gto$selectedSlots.toIntArray());
+                            this.gto$clearSelection();
+                        }
+                    }
+                } else if (clickType == ClickType.QUICK_MOVE) {
+                    this.gto$selectProviderPatterns(machineSlot.getMachineInv());
+                } else {
+                    this.gto$toggleSelect(serverId, machineSlot.slot);
+                }
+                return;
+            }
+
             InventoryAction action = null;
 
             switch (clickType) {
@@ -453,6 +557,9 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
 
     public void clear() {
         this.byId.clear();
+        this.gto$clearSelection();
+        this.gto$duplicateOutputs.clear();
+        this.gto$duplicateIndexDirty = true;
         // invalid caches on refresh
         this.cachedSearches.clear();
         this.refreshList();
@@ -472,6 +579,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         }
 
         // invalid caches on refresh
+        this.gto$duplicateIndexDirty = true;
         this.cachedSearches.clear();
         this.refreshList();
     }
@@ -486,15 +594,28 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
 
         var inventory = record.getInventory();
         for (var entry : slots.int2ObjectEntrySet()) {
-            inventory.setItemDirect(entry.getIntKey(), entry.getValue());
+            var stack = entry.getValue();
+            inventory.setItemDirect(entry.getIntKey(), stack);
+            if (stack.isEmpty()) {
+                this.gto$deselectSlot(inventoryId, entry.getIntKey());
+            }
+        }
+        this.gto$duplicateIndexDirty = true;
+        if (this.gto$filterDuplicates || this.gto$filterInvalid) {
+            this.cachedSearches.clear();
+            this.refreshList();
         }
     }
 
     @Override
     public void updateBeforeRender() {
         super.updateBeforeRender();
+        this.gto$ensureDuplicateIndex();
         this.showPatternProviders.set(menu.getShownProviders());
         this.gtolib$showMolecularAssembler.set(menu.gtolib$showMolecularAssembler);
+        this.gto$duplicateFilterButton.setState(this.gto$filterDuplicates);
+        this.gto$invalidFilterButton.setState(this.gto$filterInvalid);
+        this.gto$batchMoveButton.setState(this.gto$batchMoveMode);
     }
 
     /**
@@ -504,6 +625,9 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
      */
     private void refreshList() {
         this.byGroup.clear();
+        if (this.gto$filterDuplicates) {
+            this.gto$ensureDuplicateIndex();
+        }
 
         final String searchFilterLowerCase = this.searchField.getValue().toLowerCase();
 
@@ -511,6 +635,12 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         final boolean rebuild = cachedSearch.isEmpty();
 
         for (PatternContainerRecord entry : this.byId.values()) {
+            if (this.gto$filterDuplicates && !this.gto$hasDuplicatePattern(entry)) {
+                continue;
+            }
+            if (this.gto$filterInvalid && !this.gto$hasInvalidPattern(entry)) {
+                continue;
+            }
             // ignore inventory if not doing a full rebuild or cache already marks it as miss.
             if (!rebuild && !cachedSearch.contains(entry)) {
                 continue;
@@ -648,6 +778,123 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         var texture = AppEng.makeId("textures/guis/patternaccessterminal.png");
         guiGraphics.blit(texture, offsetX, offsetY, srcRect.getX(), srcRect.getY(), srcRect.getWidth(),
                 srcRect.getHeight());
+    }
+
+    private void gto$ensureDuplicateIndex() {
+        if (!this.gto$duplicateIndexDirty) {
+            return;
+        }
+        this.gto$duplicateIndexDirty = false;
+        this.gto$duplicateOutputs.clear();
+        var level = Minecraft.getInstance().level;
+        if (level == null || this.byId.isEmpty()) {
+            return;
+        }
+        var counts = new AEKeyIntMap<AEKey>();
+        for (var record : this.byId.values()) {
+            var inv = record.getInventory();
+            for (int i = 0; i < inv.size(); i++) {
+                var stack = inv.getStackInSlot(i);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                var details = PatternDetailsHelper.decodePattern(stack, level, false);
+                if (details != null) {
+                    var key = details.getPrimaryOutput().what();
+                    if (counts.addTo(key, 1) >= 1) {
+                        this.gto$duplicateOutputs.add(key);
+                    }
+                }
+            }
+        }
+    }
+
+    private void gto$deselectSlot(long serverId, int slot) {
+        for (int i = 0, n = this.gto$selectedSlots.size(); i < n; i++) {
+            if (this.gto$selectedContainers.getLong(i) == serverId && this.gto$selectedSlots.getInt(i) == slot) {
+                int last = n - 1;
+                if (i != last) {
+                    this.gto$selectedContainers.set(i, this.gto$selectedContainers.getLong(last));
+                    this.gto$selectedSlots.set(i, this.gto$selectedSlots.getInt(last));
+                }
+                this.gto$selectedContainers.removeLong(last);
+                this.gto$selectedSlots.removeInt(last);
+                return;
+            }
+        }
+    }
+
+    private boolean gto$hasDuplicatePattern(PatternContainerRecord record) {
+        if (this.gto$duplicateOutputs.isEmpty()) {
+            return false;
+        }
+        var level = Minecraft.getInstance().level;
+        var inv = record.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            var stack = inv.getStackInSlot(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            var details = PatternDetailsHelper.decodePattern(stack, level, false);
+            if (details != null && this.gto$duplicateOutputs.contains(details.getPrimaryOutput().what())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean gto$hasInvalidPattern(PatternContainerRecord record) {
+        var level = Minecraft.getInstance().level;
+        var inv = record.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            var stack = inv.getStackInSlot(i);
+            if (!stack.isEmpty() && PatternDetailsHelper.decodePattern(stack, level, false) == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void gto$clearSelection() {
+        this.gto$selectedContainers.clear();
+        this.gto$selectedSlots.clear();
+    }
+
+    private boolean gto$isSelected(long serverId, int slot) {
+        for (int i = 0, n = this.gto$selectedSlots.size(); i < n; i++) {
+            if (this.gto$selectedContainers.getLong(i) == serverId && this.gto$selectedSlots.getInt(i) == slot) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void gto$toggleSelect(long serverId, int slot) {
+        for (int i = 0, n = this.gto$selectedSlots.size(); i < n; i++) {
+            if (this.gto$selectedContainers.getLong(i) == serverId && this.gto$selectedSlots.getInt(i) == slot) {
+                int last = n - 1;
+                if (i != last) {
+                    this.gto$selectedContainers.set(i, this.gto$selectedContainers.getLong(last));
+                    this.gto$selectedSlots.set(i, this.gto$selectedSlots.getInt(last));
+                }
+                this.gto$selectedContainers.removeLong(last);
+                this.gto$selectedSlots.removeInt(last);
+                return;
+            }
+        }
+        this.gto$selectedContainers.add(serverId);
+        this.gto$selectedSlots.add(slot);
+    }
+
+    private void gto$selectProviderPatterns(PatternContainerRecord record) {
+        long serverId = record.getServerId();
+        var inv = record.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            if (!inv.getStackInSlot(i).isEmpty() && !this.gto$isSelected(serverId, i)) {
+                this.gto$selectedContainers.add(serverId);
+                this.gto$selectedSlots.add(i);
+            }
+        }
     }
 
     sealed interface Row {

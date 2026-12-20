@@ -27,7 +27,6 @@ import net.minecraft.world.Container;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.BucketItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MilkBucketItem;
@@ -37,14 +36,13 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
 
-import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
-
 import appeng.api.behaviors.ContainerItemStrategies;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.IPatternDetails.IInput;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyObjectMap;
 import appeng.api.stacks.AEKeyTypes;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
@@ -55,6 +53,9 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
     public static final int CRAFTING_GRID_DIMENSION = 3;
     public static final int CRAFTING_GRID_SLOTS = CRAFTING_GRID_DIMENSION * CRAFTING_GRID_DIMENSION;
 
+    private static final int MAX_CACHE_ENTRIES = 32;
+    private static final Object NO_REMAINDER = new Object();
+
     private final AEItemKey definition;
     public final boolean canSubstitute;
     public final boolean canSubstituteFluids;
@@ -63,14 +64,15 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
     private final CraftingContainer specialRecipeTestFrame;
     private final GenericStack[] sparseInputs;
     private final int[] sparseToCompressed = new int[9];
+    @Nullable
+    private final AEItemKey[] fastGridKeys;
     private final Input[] inputs;
     private final ItemStack output;
     private final GenericStack[] outputsArray;
     /**
-     * We cache results of isValid(...) calls for stacks that don't have NBT.
+     * Per-slot bounded cache for isItemValid(...) results (including NBT keys).
      */
-    @SuppressWarnings("unchecked")
-    private final Reference2BooleanOpenHashMap<Item>[] isValidCache = new Reference2BooleanOpenHashMap[9];
+    private final SlotValidCache[] isValidCache = new SlotValidCache[CRAFTING_GRID_SLOTS];
 
     public AECraftingPattern(AEItemKey definition, Level level) {
         this.definition = definition;
@@ -120,6 +122,24 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
                     sparseToCompressed[i] = j;
                 }
             }
+        }
+
+        if (!canSubstitute && !canSubstituteFluids) {
+            var keys = new AEItemKey[CRAFTING_GRID_SLOTS];
+            boolean allItems = true;
+            for (int i = 0; i < CRAFTING_GRID_SLOTS; ++i) {
+                if (sparseInputs[i] != null) {
+                    if (sparseInputs[i].what() instanceof AEItemKey itemKey) {
+                        keys[i] = itemKey;
+                    } else {
+                        allItems = false;
+                        break;
+                    }
+                }
+            }
+            this.fastGridKeys = allItems ? keys : null;
+        } else {
+            this.fastGridKeys = null;
         }
     }
 
@@ -247,7 +267,7 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
             return sparseInputs[slot] == null;
         }
 
-        var result = getTestResult(slot, key);
+        var result = getTestResult(slot, key, level);
         if (result != null) {
             return result;
         }
@@ -259,7 +279,7 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         var newResult = recipe.matches(testFrame, level)
                 && ItemStack.matches(output, recipe.assemble(testFrame, level.registryAccess()));
 
-        setTestResult(slot, key, newResult);
+        setTestResult(slot, key, level, newResult);
 
         // Restore old stack in the frame
         testFrame.setItem(slot, previousStack);
@@ -293,26 +313,23 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
      * @return null if the result is unknown, otherwise indicates whether the key is valid or not.
      */
     @Nullable
-    private Boolean getTestResult(int slot, AEItemKey what) {
-        if (what == null || what.hasTag()) {
+    private Boolean getTestResult(int slot, AEItemKey what, Level level) {
+        if (what == null) {
             return null;
         }
         var cache = isValidCache[slot];
-        if (cache == null) {
-            return null;
-        } else {
-            return cache.getBoolean(what.getItem());
-        }
+        return cache == null ? null : cache.get(what, level);
     }
 
-    private void setTestResult(int slot, AEItemKey what, boolean result) {
-        if (what != null && !what.hasTag()) {
-            var cache = isValidCache[slot];
-            if (cache == null) {
-                cache = isValidCache[slot] = new Reference2BooleanOpenHashMap<>();
-            }
-            cache.put(what.getItem(), result);
+    private void setTestResult(int slot, AEItemKey what, Level level, boolean result) {
+        if (what == null) {
+            return;
         }
+        var cache = isValidCache[slot];
+        if (cache == null) {
+            cache = isValidCache[slot] = new SlotValidCache();
+        }
+        cache.put(what, level, result);
     }
 
     public GenericStack[] getSparseInputs() {
@@ -337,6 +354,21 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
 
     @Override
     public void fillCraftingGrid(KeyCounter[] table, CraftingGridAccessor gridAccessor) {
+        var fastKeys = this.fastGridKeys;
+        if (fastKeys != null) {
+            for (int sparseIndex = 0; sparseIndex < CRAFTING_GRID_SLOTS; ++sparseIndex) {
+                var itemKey = fastKeys[sparseIndex];
+                if (itemKey != null) {
+                    var list = table[sparseToCompressed[sparseIndex]];
+                    if (list.get(itemKey) > 0) {
+                        gridAccessor.set(sparseIndex, itemKey.toStack());
+                        list.remove(itemKey, 1);
+                    }
+                }
+            }
+            return;
+        }
+
         for (int sparseIndex = 0; sparseIndex < 9; ++sparseIndex) {
             int inputId = getCompressedIndexFromSparse(sparseIndex);
             if (inputId != -1) {
@@ -478,10 +510,67 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         return item;
     }
 
+    private static final class SlotValidCache {
+        private AEItemKey lastKey;
+        private Level lastLevel;
+        private boolean lastResult;
+        @Nullable
+        private AEKeyObjectMap<AEItemKey, Boolean> map;
+        @Nullable
+        private Level mapLevel;
+
+        @Nullable
+        Boolean get(AEItemKey key, Level level) {
+            if (lastKey == key && lastLevel == level) {
+                return lastResult;
+            }
+            if (map != null && mapLevel == level) {
+                var cached = map.get(key);
+                if (cached != null) {
+                    lastKey = key;
+                    lastLevel = level;
+                    lastResult = cached;
+                    return cached;
+                }
+            }
+            return null;
+        }
+
+        void put(AEItemKey key, Level level, boolean result) {
+            if (lastKey != null && (lastKey != key || lastLevel != level)) {
+                if (map == null) {
+                    map = new AEKeyObjectMap<>(4);
+                    mapLevel = level;
+                } else if (mapLevel != level || map.size() >= MAX_CACHE_ENTRIES) {
+                    map.clear();
+                    mapLevel = level;
+                }
+                if (lastLevel == level) {
+                    map.put(lastKey, lastResult);
+                }
+                map.put(key, result);
+            } else if (map != null && mapLevel == level) {
+                if (map.size() >= MAX_CACHE_ENTRIES) {
+                    map.clear();
+                }
+                map.put(key, result);
+            }
+            lastKey = key;
+            lastLevel = level;
+            lastResult = result;
+        }
+    }
+
     private class Input implements IInput {
         private final int slot;
         private final GenericStack[] possibleInputs;
         private final long multiplier;
+        private AEItemKey lastRemInput;
+        @Nullable
+        private AEKey lastRemOutput;
+        private boolean hasLastRem;
+        @Nullable
+        private AEKeyObjectMap<AEItemKey, Object> remainderCache;
 
         private Input(int slot, GenericStack condensedInput) {
             this.slot = slot;
@@ -526,10 +615,41 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         @Nullable
         @Override
         public AEKey getRemainingKey(AEKey template) {
-            if (template instanceof AEItemKey itemKey) {
-                return AEItemKey.of(getRecipeRemainder(slot, itemKey));
+            if (!(template instanceof AEItemKey itemKey)) {
+                return null;
             }
-            return null;
+            if (hasLastRem && lastRemInput == itemKey) {
+                return lastRemOutput;
+            }
+            if (remainderCache != null) {
+                var cached = remainderCache.get(itemKey);
+                if (cached != null) {
+                    var rem = cached == NO_REMAINDER ? null : (AEKey) cached;
+                    lastRemInput = itemKey;
+                    lastRemOutput = rem;
+                    hasLastRem = true;
+                    return rem;
+                }
+            }
+            var rem = AEItemKey.of(getRecipeRemainder(slot, itemKey));
+            if (hasLastRem && lastRemInput != itemKey) {
+                if (remainderCache == null) {
+                    remainderCache = new AEKeyObjectMap<>(4);
+                } else if (remainderCache.size() >= MAX_CACHE_ENTRIES) {
+                    remainderCache.clear();
+                }
+                remainderCache.put(lastRemInput, lastRemOutput == null ? NO_REMAINDER : lastRemOutput);
+                remainderCache.put(itemKey, rem == null ? NO_REMAINDER : rem);
+            } else if (remainderCache != null) {
+                if (remainderCache.size() >= MAX_CACHE_ENTRIES) {
+                    remainderCache.clear();
+                }
+                remainderCache.put(itemKey, rem == null ? NO_REMAINDER : rem);
+            }
+            lastRemInput = itemKey;
+            lastRemOutput = rem;
+            hasLastRem = true;
+            return rem;
         }
     }
 }

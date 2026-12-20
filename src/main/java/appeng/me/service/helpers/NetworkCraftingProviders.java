@@ -30,6 +30,7 @@ import appeng.api.storage.AEKeyFilter;
 import appeng.hooks.ticking.TickHandler;
 
 import com.gto.fastcollection.fastutil.O2OOpenCacheHashMap;
+import com.gto.fastcollection.fastutil.OpenCacheHashSet;
 
 /**
  * Keeps track of the crafting patterns in the network, and related information.
@@ -49,6 +50,9 @@ public class NetworkCraftingProviders {
     private final Set<AEKey> emittableKeys = emitableItems.keySet();
 
     private long lastModifiedOnTick = TickHandler.INSTANCE.getCurrentTick();
+    private volatile long revision;
+    @Nullable
+    private volatile PlanningSnapshot planningSnapshot;
 
     public void addProvider(IGridNode node) {
         var provider = node.getService(ICraftingProvider.class);
@@ -104,7 +108,7 @@ public class NetworkCraftingProviders {
     public Collection<IPatternDetails> getCraftingFor(AEKey whatToCraft) {
         var patterns = this.craftableItems.get(whatToCraft);
         if (patterns != null) {
-            return patterns.getSortedPatterns(); // The result of Stream.toList() is already unmodifiable
+            return patterns.getSortedPatterns();
         }
         return Collections.emptyList();
     }
@@ -177,8 +181,7 @@ public class NetworkCraftingProviders {
 
                 var patternsForKey = methods.craftableItems.computeIfAbsent(primaryOutput.what(),
                         k -> new PatternsForKey());
-                patternsForKey.patterns.add(new PatternInfo(pattern, this));
-                patternsForKey.needsSorting = true;
+                patternsForKey.add(new PatternInfo(pattern, this));
 
                 // pattern -> method (for execution)
                 methods.craftingMethods.computeIfAbsent(pattern, d -> new CraftingProviderList()).add(provider);
@@ -197,8 +200,7 @@ public class NetworkCraftingProviders {
                 methods.craftableItemsList.remove(primaryOutput.what(), 1);
 
                 methods.craftableItems.computeIfPresent(primaryOutput.what(), (key, patternsForKey) -> {
-                    patternsForKey.patterns.remove(new PatternInfo(pattern, this));
-                    patternsForKey.needsSorting = true;
+                    patternsForKey.remove(new PatternInfo(pattern, this));
                     return patternsForKey.patterns.isEmpty() ? null : patternsForKey;
                 });
 
@@ -216,23 +218,49 @@ public class NetworkCraftingProviders {
     }
 
     private static class PatternsForKey {
-        private final Set<PatternInfo> patterns = new HashSet<>();
-        private List<IPatternDetails> sortedPatterns = Collections.emptyList();
-        private boolean needsSorting = false;
+        private static final Comparator<PatternInfo> PRIORITY_DESC = (a, b) -> Integer.compare(b.state.priority,
+                a.state.priority);
 
-        private void sortPatterns() {
-            sortedPatterns = patterns.stream()
-                    .sorted(Comparator.comparingInt((PatternInfo pi) -> pi.state.priority).reversed())
-                    .map(PatternInfo::pattern)
-                    .distinct()
-                    .toList();
-            needsSorting = false;
+        private final Set<PatternInfo> patterns = new HashSet<>();
+        private volatile List<IPatternDetails> sortedPatterns = Collections.emptyList();
+
+        private void add(PatternInfo info) {
+            if (patterns.add(info)) {
+                rebuildSortedPatterns();
+            }
+        }
+
+        private void remove(PatternInfo info) {
+            if (patterns.remove(info)) {
+                rebuildSortedPatterns();
+            }
+        }
+
+        private void rebuildSortedPatterns() {
+            int size = patterns.size();
+            if (size == 0) {
+                sortedPatterns = Collections.emptyList();
+                return;
+            }
+            if (size == 1) {
+                sortedPatterns = List.of(patterns.iterator().next().pattern);
+                return;
+            }
+            var sorted = new ObjectArrayList<PatternInfo>(patterns);
+            sorted.sort(PRIORITY_DESC);
+            var seen = new OpenCacheHashSet<IPatternDetails>(sorted.size());
+            var result = new ObjectArrayList<IPatternDetails>(sorted.size());
+            for (int i = 0; i < sorted.size(); i++) {
+                var pattern = sorted.get(i).pattern;
+                if (seen.add(pattern)) {
+                    result.add(pattern);
+                }
+            }
+            // Publish complete snapshot once on server thread; async planners read lock-free without CME.
+            sortedPatterns = result;
         }
 
         private List<IPatternDetails> getSortedPatterns() {
-            if (needsSorting) {
-                sortPatterns();
-            }
             return sortedPatterns;
         }
     }
@@ -242,6 +270,63 @@ public class NetworkCraftingProviders {
 
     private void setLastModifiedOnTick() {
         lastModifiedOnTick = TickHandler.INSTANCE.getCurrentTick();
+        revision++;
+        planningSnapshot = null;
+    }
+
+    public long getRevision() {
+        return revision;
+    }
+
+    /**
+     * Returns an immutable planning snapshot published via a single volatile reference so off-thread crafting planners
+     * never read mutable provider maps concurrently. Call from the server thread before dispatching an async
+     * calculation.
+     */
+    public PlanningSnapshot getPlanningSnapshot() {
+        var snap = this.planningSnapshot;
+        if (snap != null) {
+            return snap;
+        }
+        var craftables = new AEKeyObjectMap<AEKey, List<IPatternDetails>>(this.craftableItems.size());
+        for (var it = this.craftableItems.reference2ObjectEntrySet().fastIterator(); it.hasNext();) {
+            var entry = it.next();
+            var list = entry.getValue().getSortedPatterns();
+            if (!list.isEmpty()) {
+                craftables.put(entry.getKey(), list);
+            }
+        }
+        var emittables = new AEKeySet<AEKey>(this.emitableItems.size());
+        emittables.addAll(this.emitableItems.keySet());
+        snap = new PlanningSnapshot(this.revision, craftables, emittables);
+        this.planningSnapshot = snap;
+        return snap;
+    }
+
+    public static final class PlanningSnapshot {
+        private final long revision;
+        private final AEKeyObjectMap<AEKey, List<IPatternDetails>> craftables;
+        private final AEKeySet<AEKey> emittables;
+
+        PlanningSnapshot(long revision, AEKeyObjectMap<AEKey, List<IPatternDetails>> craftables,
+                AEKeySet<AEKey> emittables) {
+            this.revision = revision;
+            this.craftables = craftables;
+            this.emittables = emittables;
+        }
+
+        public long revision() {
+            return revision;
+        }
+
+        public List<IPatternDetails> getCraftingFor(AEKey what) {
+            var list = craftables.get(what);
+            return list != null ? list : Collections.emptyList();
+        }
+
+        public AEKeySet<AEKey> emittableKeys() {
+            return emittables;
+        }
     }
 
     /**
