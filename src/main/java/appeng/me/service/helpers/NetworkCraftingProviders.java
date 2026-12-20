@@ -221,27 +221,28 @@ public class NetworkCraftingProviders {
         private final Set<PatternInfo> patterns = new HashSet<>();
         private volatile List<IPatternDetails> sortedPatterns = Collections.emptyList();
 
-        private void add(PatternInfo info) {
+        private synchronized void add(PatternInfo info) {
             if (patterns.add(info)) {
-                rebuildSortedPatterns();
+                sortedPatterns = null;
             }
         }
 
-        private void remove(PatternInfo info) {
+        private synchronized void remove(PatternInfo info) {
             if (patterns.remove(info)) {
-                rebuildSortedPatterns();
+                sortedPatterns = null;
             }
         }
 
-        private void rebuildSortedPatterns() {
+        private synchronized List<IPatternDetails> rebuildSortedPatterns() {
+            if (sortedPatterns != null) {
+                return sortedPatterns;
+            }
             int size = patterns.size();
             if (size == 0) {
-                sortedPatterns = Collections.emptyList();
-                return;
+                return sortedPatterns = Collections.emptyList();
             }
             if (size == 1) {
-                sortedPatterns = List.of(patterns.iterator().next().pattern);
-                return;
+                return sortedPatterns = List.of(patterns.iterator().next().pattern);
             }
             var sorted = new ObjectArrayList<PatternInfo>(patterns);
             sorted.sort(PRIORITY_DESC);
@@ -253,12 +254,12 @@ public class NetworkCraftingProviders {
                     result.add(pattern);
                 }
             }
-            // Publish complete snapshot once on server thread; async planners read lock-free without CME.
-            sortedPatterns = List.copyOf(result);
+            return sortedPatterns = List.copyOf(result);
         }
 
         private List<IPatternDetails> getSortedPatterns() {
-            return sortedPatterns;
+            var snapshot = sortedPatterns;
+            return snapshot != null ? snapshot : rebuildSortedPatterns();
         }
     }
 

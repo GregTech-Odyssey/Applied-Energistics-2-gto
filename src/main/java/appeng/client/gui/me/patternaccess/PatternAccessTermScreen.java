@@ -434,10 +434,15 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                             }
                         }
                         if (hasOtherContainer) {
+                            int[] revisions = new int[gto$selectedSlots.size()];
+                            for (int i = 0; i < revisions.length; i++) {
+                                var record = byId.get(gto$selectedContainers.getLong(i));
+                                revisions[i] = record.revisions[gto$selectedSlots.getInt(i)];
+                            }
                             this.menu.batchMovePatterns(
                                     serverId,
                                     this.gto$selectedContainers.toLongArray(),
-                                    this.gto$selectedSlots.toIntArray());
+                                    this.gto$selectedSlots.toIntArray(), revisions);
                             this.gto$clearSelection();
                         }
                     }
@@ -772,6 +777,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         for (var entry : slots.int2ObjectEntrySet()) {
             int slot = entry.getIntKey();
             var stack = entry.getValue();
+            record.revisions[slot]++;
             gto$deselectSlot(record.getServerId(), slot);
             gto$removeOutput(record.primaryOutputs[slot]);
             record.getInventory().setItemDirect(slot, stack);

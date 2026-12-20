@@ -127,8 +127,9 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         registerClientAction(ACTION_BATCH_MOVE, String.class, this::handleBatchMove);
     }
 
-    public void batchMovePatterns(long targetInventoryId, long[] srcInventoryIds, int[] srcSlots) {
-        if (srcInventoryIds.length == 0 || srcInventoryIds.length != srcSlots.length) {
+    public void batchMovePatterns(long targetInventoryId, long[] srcInventoryIds, int[] srcSlots, int[] revisions) {
+        if (srcInventoryIds.length == 0 || srcInventoryIds.length != srcSlots.length
+                || revisions.length != srcSlots.length) {
             return;
         }
         int count = srcInventoryIds.length;
@@ -142,7 +143,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             if (sb.charAt(sb.length() - 1) != ';') {
                 sb.append(',');
             }
-            sb.append(srcInventoryIds[i]).append(':').append(srcSlots[i]);
+            sb.append(srcInventoryIds[i]).append(':').append(srcSlots[i]).append(':').append(revisions[i]);
         }
         sendClientAction(ACTION_BATCH_MOVE, sb.toString());
     }
@@ -180,17 +181,23 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             int colon = payload.indexOf(':', cursor);
             if (colon <= cursor || colon >= end - 1)
                 return;
+            int revisionSep = payload.indexOf(':', colon + 1);
+            if (revisionSep <= colon + 1 || revisionSep >= end - 1)
+                return;
+            final int revision;
             final long srcId;
             final int slot;
             try {
                 srcId = Long.parseLong(payload, cursor, colon, 10);
-                slot = Integer.parseInt(payload, colon + 1, end, 10);
+                slot = Integer.parseInt(payload, colon + 1, revisionSep, 10);
+                revision = Integer.parseInt(payload, revisionSep + 1, end, 10);
             } catch (NumberFormatException ignored) {
                 return;
             }
             var src = this.byId.get(srcId);
             if (src == null || src.server == target.server || src.container.getGrid() != grid
-                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size())
+                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size()
+                    || revision != src.revisions[slot])
                 return;
             for (int i = 0; i < srcSlots.size(); i++) {
                 if (srcTrackers.get(i).server == src.server && srcSlots.getInt(i) == slot)
@@ -554,12 +561,15 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         // This is a reference to the real inventory used by this machine
         private final InternalInventory server;
         private final ItemStack[] seen;
+        // Each new tracker starts at zero. Both sides increment once per transmitted slot, including full updates.
+        private final int[] revisions;
 
         public ContainerTracker(PatternContainer container, InternalInventory patterns, PatternContainerGroup group) {
             this.container = container;
             this.server = patterns;
             this.client = new AppEngInternalInventory(this.server.size());
             this.seen = new ItemStack[this.server.size()];
+            this.revisions = new int[this.server.size()];
             this.group = group;
             this.sortBy = container.getTerminalSortOrder();
         }
@@ -571,6 +581,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 seen[i] = stack;
                 if (!stack.isEmpty()) {
                     slots.put(i, stack);
+                    revisions[i]++;
                     client.setItemDirect(i, stack.copy());
                 }
             }
@@ -595,7 +606,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 var slot = changedSlots.getInt(i);
                 var stack = server.getStackInSlot(slot);
                 seen[slot] = stack;
-                // "update" client side.
+                revisions[slot]++;
                 client.setItemDirect(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
                 slots.put(slot, stack);
             }
