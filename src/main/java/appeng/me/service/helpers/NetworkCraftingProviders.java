@@ -50,9 +50,6 @@ public class NetworkCraftingProviders {
     private final Set<AEKey> emittableKeys = emitableItems.keySet();
 
     private long lastModifiedOnTick = TickHandler.INSTANCE.getCurrentTick();
-    private volatile long revision;
-    @Nullable
-    private volatile PlanningSnapshot planningSnapshot;
 
     public void addProvider(IGridNode node) {
         var provider = node.getService(ICraftingProvider.class);
@@ -257,7 +254,7 @@ public class NetworkCraftingProviders {
                 }
             }
             // Publish complete snapshot once on server thread; async planners read lock-free without CME.
-            sortedPatterns = result;
+            sortedPatterns = List.copyOf(result);
         }
 
         private List<IPatternDetails> getSortedPatterns() {
@@ -270,63 +267,6 @@ public class NetworkCraftingProviders {
 
     private void setLastModifiedOnTick() {
         lastModifiedOnTick = TickHandler.INSTANCE.getCurrentTick();
-        revision++;
-        planningSnapshot = null;
-    }
-
-    public long getRevision() {
-        return revision;
-    }
-
-    /**
-     * Returns an immutable planning snapshot published via a single volatile reference so off-thread crafting planners
-     * never read mutable provider maps concurrently. Call from the server thread before dispatching an async
-     * calculation.
-     */
-    public PlanningSnapshot getPlanningSnapshot() {
-        var snap = this.planningSnapshot;
-        if (snap != null) {
-            return snap;
-        }
-        var craftables = new AEKeyObjectMap<AEKey, List<IPatternDetails>>(this.craftableItems.size());
-        for (var it = this.craftableItems.reference2ObjectEntrySet().fastIterator(); it.hasNext();) {
-            var entry = it.next();
-            var list = entry.getValue().getSortedPatterns();
-            if (!list.isEmpty()) {
-                craftables.put(entry.getKey(), list);
-            }
-        }
-        var emittables = new AEKeySet<AEKey>(this.emitableItems.size());
-        emittables.addAll(this.emitableItems.keySet());
-        snap = new PlanningSnapshot(this.revision, craftables, emittables);
-        this.planningSnapshot = snap;
-        return snap;
-    }
-
-    public static final class PlanningSnapshot {
-        private final long revision;
-        private final AEKeyObjectMap<AEKey, List<IPatternDetails>> craftables;
-        private final AEKeySet<AEKey> emittables;
-
-        PlanningSnapshot(long revision, AEKeyObjectMap<AEKey, List<IPatternDetails>> craftables,
-                AEKeySet<AEKey> emittables) {
-            this.revision = revision;
-            this.craftables = craftables;
-            this.emittables = emittables;
-        }
-
-        public long revision() {
-            return revision;
-        }
-
-        public List<IPatternDetails> getCraftingFor(AEKey what) {
-            var list = craftables.get(what);
-            return list != null ? list : Collections.emptyList();
-        }
-
-        public AEKeySet<AEKey> emittableKeys() {
-            return emittables;
-        }
     }
 
     /**

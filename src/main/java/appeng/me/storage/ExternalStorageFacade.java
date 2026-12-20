@@ -453,66 +453,26 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
             int totalExtracted = 0;
             int observed = this.lastObservedSlot;
             if (observed >= 0 && observed < slotCount) {
-                int extracted = extractFromHandler(handler, observed, itemKey, amount, mode);
-                totalExtracted += extracted;
-                if (totalExtracted == amount) {
-                    if (mode == Actionable.MODULATE) {
-                        this.indexValid = false;
-                    }
-                    return totalExtracted;
+                totalExtracted = extractFromHandler(handler, observed, itemKey, amount, mode);
+            }
+            var candidates = this.indexValid ? this.activeSlots.get(itemKey) : null;
+            int count = candidates == null ? 0 : candidates.size();
+            for (int i = 0; i < count && totalExtracted < amount; i++) {
+                int slot = candidates.getInt(i);
+                if (slot != observed && slot < slotCount) {
+                    totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
                 }
             }
-
-            var index = this.indexValid ? this.activeSlots : null;
-            if (index != null) {
-                var candidates = index.get(itemKey);
-                if (candidates != null) {
-                    for (int i = 0, n = candidates.size(); i < n; i++) {
-                        int slot = candidates.getInt(i);
-                        if (slot == observed || slot < 0 || slot >= slotCount) {
-                            continue;
-                        }
-                        int extracted = extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
-                        totalExtracted += extracted;
-                        if (totalExtracted == amount) {
-                            if (mode == Actionable.MODULATE) {
-                                this.indexValid = false;
-                            }
-                            return totalExtracted;
-                        }
-                    }
-                }
-                if (mode == Actionable.MODULATE) {
-                    // MODULATE can safely scan remaining slots to top up anything inserted after last index rebuild.
-                    for (int i = 0; i < slotCount; i++) {
-                        int extracted = extractFromHandler(handler, i, itemKey, amount - totalExtracted, mode);
-                        totalExtracted += extracted;
-                        if (totalExtracted == amount) {
-                            break;
-                        }
-                    }
-                    if (totalExtracted > 0) {
-                        this.indexValid = false;
-                    }
-                    return totalExtracted;
-                }
-                // SIMULATE must not add candidate totals to a full scan (would double-count candidate slots).
-                totalExtracted = 0;
-            } else if (mode == Actionable.SIMULATE && totalExtracted > 0) {
-                // SIMULATE fallback: restart from 0 so observed slot is not counted twice.
-                totalExtracted = 0;
-            }
-
-            for (int i = 0; i < slotCount; i++) {
-                int extracted = extractFromHandler(handler, i, itemKey, amount - totalExtracted, mode);
-                totalExtracted += extracted;
-
-                // Done?
-                if (amount == totalExtracted) {
-                    break;
+            // External mutations can add slots. The index is built in ascending order, so skip every slot already
+            // tried.
+            int next = 0;
+            for (int slot = 0; slot < slotCount && totalExtracted < amount; slot++) {
+                if (next < count && candidates.getInt(next) == slot) {
+                    next++;
+                } else if (slot != observed) {
+                    totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
                 }
             }
-
             if (mode == Actionable.MODULATE && totalExtracted > 0) {
                 this.indexValid = false;
             }
@@ -551,7 +511,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                     // size > maxSize, even if we request more. So even if it returns a valid stack, it might have more
                     // stuff.
                     int totalExtracted = 0;
-                    while (true) {
+                    while (totalExtracted < maxExtract) {
                         int extracted = wrapHandlerExtract(handler, slot, maxExtract - totalExtracted, false);
                         if (extracted > 0) {
                             totalExtracted += extracted;

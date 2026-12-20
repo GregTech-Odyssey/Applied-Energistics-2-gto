@@ -35,7 +35,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.locale.Language;
@@ -59,7 +58,6 @@ import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.implementations.blockentities.PatternContainerGroup;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeyIntMap;
-import appeng.api.stacks.AEKeySet;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
@@ -158,8 +156,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     private boolean gto$filterDuplicates;
     private boolean gto$filterInvalid;
     private boolean gto$batchMoveMode;
-    private final AEKeySet<AEKey> gto$duplicateOutputs = new AEKeySet<>();
-    private boolean gto$duplicateIndexDirty = true;
+    private final AEKeyIntMap<AEKey> gto$outputCounts = new AEKeyIntMap<>();
     private final LongArrayList gto$selectedContainers = new LongArrayList();
     private final IntArrayList gto$selectedSlots = new IntArrayList();
 
@@ -255,7 +252,6 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         this.menu.slots.removeIf(slot -> slot instanceof PatternSlot);
 
         int textColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
-        var level = Minecraft.getInstance().level;
 
         final int scrollLevel = scrollbar.getCurrentScroll();
         boolean scrollingGroupHovered = false;
@@ -276,15 +272,15 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                         // Indicate invalid, duplicate, and batch-selected patterns
                         var pattern = container.getInventory().getStackInSlot(offset + col);
                         if (!pattern.isEmpty()) {
-                            var decoded = PatternDetailsHelper.decodePattern(pattern, level, false);
-                            if (decoded == null) {
+                            var output = container.primaryOutputs[offset + col];
+                            if (output == null) {
                                 guiGraphics.fill(
                                         slot.x,
                                         slot.y,
                                         slot.x + 16,
                                         slot.y + 16,
                                         0x7fff0000);
-                            } else if (this.gto$duplicateOutputs.contains(decoded.getPrimaryOutput().what())) {
+                            } else if (this.gto$outputCounts.getInt(output) > 1) {
                                 guiGraphics.fill(
                                         slot.x,
                                         slot.y,
@@ -447,7 +443,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                     }
                 } else if (clickType == ClickType.QUICK_MOVE) {
                     this.gto$selectProviderPatterns(machineSlot.getMachineInv());
-                } else {
+                } else if (machineSlot.getMachineInv().primaryOutputs[machineSlot.slot] != null) {
                     this.gto$toggleSelect(serverId, machineSlot.slot);
                 }
                 return;
@@ -558,8 +554,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     public void clear() {
         this.byId.clear();
         this.gto$clearSelection();
-        this.gto$duplicateOutputs.clear();
-        this.gto$duplicateIndexDirty = true;
+        this.gto$outputCounts.clear();
         // invalid caches on refresh
         this.cachedSearches.clear();
         this.refreshList();
@@ -571,15 +566,14 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             int inventorySize,
             Int2ObjectMap<ItemStack> slots) {
         var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
-        this.byId.put(inventoryId, record);
-
-        var inventory = record.getInventory();
-        for (var entry : slots.int2ObjectEntrySet()) {
-            inventory.setItemDirect(entry.getIntKey(), entry.getValue());
+        var previous = this.byId.put(inventoryId, record);
+        if (previous != null) {
+            for (var output : previous.primaryOutputs)
+                gto$removeOutput(output);
         }
+        gto$updateSlots(record, slots);
 
         // invalid caches on refresh
-        this.gto$duplicateIndexDirty = true;
         this.cachedSearches.clear();
         this.refreshList();
     }
@@ -592,17 +586,9 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             return;
         }
 
-        var inventory = record.getInventory();
-        for (var entry : slots.int2ObjectEntrySet()) {
-            var stack = entry.getValue();
-            inventory.setItemDirect(entry.getIntKey(), stack);
-            if (stack.isEmpty()) {
-                this.gto$deselectSlot(inventoryId, entry.getIntKey());
-            }
-        }
-        this.gto$duplicateIndexDirty = true;
-        if (this.gto$filterDuplicates || this.gto$filterInvalid) {
-            this.cachedSearches.clear();
+        gto$updateSlots(record, slots);
+        this.cachedSearches.clear();
+        if (this.gto$filterDuplicates || this.gto$filterInvalid || !searchField.getValue().isEmpty()) {
             this.refreshList();
         }
     }
@@ -610,7 +596,6 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     @Override
     public void updateBeforeRender() {
         super.updateBeforeRender();
-        this.gto$ensureDuplicateIndex();
         this.showPatternProviders.set(menu.getShownProviders());
         this.gtolib$showMolecularAssembler.set(menu.gtolib$showMolecularAssembler);
         this.gto$duplicateFilterButton.setState(this.gto$filterDuplicates);
@@ -625,9 +610,6 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
      */
     private void refreshList() {
         this.byGroup.clear();
-        if (this.gto$filterDuplicates) {
-            this.gto$ensureDuplicateIndex();
-        }
 
         final String searchFilterLowerCase = this.searchField.getValue().toLowerCase();
 
@@ -780,32 +762,24 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                 srcRect.getHeight());
     }
 
-    private void gto$ensureDuplicateIndex() {
-        if (!this.gto$duplicateIndexDirty) {
-            return;
+    private void gto$removeOutput(AEKey output) {
+        if (output != null && gto$outputCounts.addTo(output, -1) == 1) {
+            gto$outputCounts.removeInt(output);
         }
-        this.gto$duplicateIndexDirty = false;
-        this.gto$duplicateOutputs.clear();
-        var level = Minecraft.getInstance().level;
-        if (level == null || this.byId.isEmpty()) {
-            return;
-        }
-        var counts = new AEKeyIntMap<AEKey>();
-        for (var record : this.byId.values()) {
-            var inv = record.getInventory();
-            for (int i = 0; i < inv.size(); i++) {
-                var stack = inv.getStackInSlot(i);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                var details = PatternDetailsHelper.decodePattern(stack, level, false);
-                if (details != null) {
-                    var key = details.getPrimaryOutput().what();
-                    if (counts.addTo(key, 1) >= 1) {
-                        this.gto$duplicateOutputs.add(key);
-                    }
-                }
-            }
+    }
+
+    private void gto$updateSlots(PatternContainerRecord record, Int2ObjectMap<ItemStack> slots) {
+        for (var entry : slots.int2ObjectEntrySet()) {
+            int slot = entry.getIntKey();
+            var stack = entry.getValue();
+            gto$deselectSlot(record.getServerId(), slot);
+            gto$removeOutput(record.primaryOutputs[slot]);
+            record.getInventory().setItemDirect(slot, stack);
+            var pattern = stack.isEmpty() ? null : PatternDetailsHelper.decodePattern(stack, minecraft.level, false);
+            var output = pattern == null ? null : pattern.getPrimaryOutput().what();
+            record.primaryOutputs[slot] = output;
+            if (output != null)
+                gto$outputCounts.addTo(output, 1);
         }
     }
 
@@ -825,32 +799,18 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     private boolean gto$hasDuplicatePattern(PatternContainerRecord record) {
-        if (this.gto$duplicateOutputs.isEmpty()) {
-            return false;
-        }
-        var level = Minecraft.getInstance().level;
-        var inv = record.getInventory();
-        for (int i = 0; i < inv.size(); i++) {
-            var stack = inv.getStackInSlot(i);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            var details = PatternDetailsHelper.decodePattern(stack, level, false);
-            if (details != null && this.gto$duplicateOutputs.contains(details.getPrimaryOutput().what())) {
+        for (var output : record.primaryOutputs) {
+            if (output != null && gto$outputCounts.getInt(output) > 1)
                 return true;
-            }
         }
         return false;
     }
 
     private boolean gto$hasInvalidPattern(PatternContainerRecord record) {
-        var level = Minecraft.getInstance().level;
         var inv = record.getInventory();
         for (int i = 0; i < inv.size(); i++) {
-            var stack = inv.getStackInSlot(i);
-            if (!stack.isEmpty() && PatternDetailsHelper.decodePattern(stack, level, false) == null) {
+            if (record.primaryOutputs[i] == null && !inv.getStackInSlot(i).isEmpty())
                 return true;
-            }
         }
         return false;
     }
@@ -882,6 +842,8 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                 return;
             }
         }
+        if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT)
+            return;
         this.gto$selectedContainers.add(serverId);
         this.gto$selectedSlots.add(slot);
     }
@@ -890,7 +852,9 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         long serverId = record.getServerId();
         var inv = record.getInventory();
         for (int i = 0; i < inv.size(); i++) {
-            if (!inv.getStackInSlot(i).isEmpty() && !this.gto$isSelected(serverId, i)) {
+            if (record.primaryOutputs[i] != null && !this.gto$isSelected(serverId, i)) {
+                if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT)
+                    return;
                 this.gto$selectedContainers.add(serverId);
                 this.gto$selectedSlots.add(i);
             }

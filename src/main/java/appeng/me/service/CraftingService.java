@@ -391,7 +391,7 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
         if (src.player().isEmpty() && job.simulation()) {
             return CraftingSubmitResult.INCOMPLETE_PLAN;
         }
-        if (!job.missingItems().isEmpty() && job.patternTimes().isEmpty() && job.emittedItems().isEmpty()) {
+        if (job.patternTimes().isEmpty() && job.emittedItems().isEmpty()) {
             return CraftingSubmitResult.INCOMPLETE_PLAN;
         }
 

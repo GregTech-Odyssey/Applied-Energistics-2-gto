@@ -267,24 +267,22 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
             return sparseInputs[slot] == null;
         }
 
-        var result = getTestResult(slot, key, level);
-        if (result != null) {
-            return result;
+        // Server execution and asynchronous planning share the pattern, including its test frame.
+        synchronized (testFrame) {
+            var cached = getTestResult(slot, key, level);
+            if (cached != null)
+                return cached;
+            var previous = testFrame.getItem(slot);
+            try {
+                testFrame.setItem(slot, key.toStack());
+                boolean valid = recipe.matches(testFrame, level)
+                        && ItemStack.matches(output, recipe.assemble(testFrame, level.registryAccess()));
+                setTestResult(slot, key, level, valid);
+                return valid;
+            } finally {
+                testFrame.setItem(slot, previous);
+            }
         }
-
-        // Fill frame and check result
-        var previousStack = testFrame.removeItemNoUpdate(slot);
-        testFrame.setItem(slot, key.toStack());
-
-        var newResult = recipe.matches(testFrame, level)
-                && ItemStack.matches(output, recipe.assemble(testFrame, level.registryAccess()));
-
-        setTestResult(slot, key, level, newResult);
-
-        // Restore old stack in the frame
-        testFrame.setItem(slot, previousStack);
-
-        return newResult;
     }
 
     @Override
@@ -293,18 +291,13 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
     }
 
     private ItemStack getRecipeRemainder(int slot, AEItemKey key) {
-        // Note: no need to call assemble again since we can assume that the item is valid!
-        // Consider making this more efficient in the future? (e.g. cache the produced remainders)
-
-        // Fill frame
-        var previousStack = testFrame.removeItemNoUpdate(slot);
-        testFrame.setItem(slot, key.toStack());
-        // Get remainder
-        var remainder = recipe.getRemainingItems(testFrame).get(slot);
-        // Restore old stack in the frame
-        testFrame.setItem(slot, previousStack);
-
-        return remainder;
+        var previous = testFrame.getItem(slot);
+        try {
+            testFrame.setItem(slot, key.toStack());
+            return recipe.getRemainingItems(testFrame).get(slot);
+        } finally {
+            testFrame.setItem(slot, previous);
+        }
     }
 
     /**
@@ -618,38 +611,35 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
             if (!(template instanceof AEItemKey itemKey)) {
                 return null;
             }
-            if (hasLastRem && lastRemInput == itemKey) {
-                return lastRemOutput;
-            }
-            if (remainderCache != null) {
-                var cached = remainderCache.get(itemKey);
-                if (cached != null) {
-                    var rem = cached == NO_REMAINDER ? null : (AEKey) cached;
-                    lastRemInput = itemKey;
-                    lastRemOutput = rem;
-                    hasLastRem = true;
-                    return rem;
+            synchronized (testFrame) {
+                if (hasLastRem && lastRemInput == itemKey) {
+                    return lastRemOutput;
                 }
-            }
-            var rem = AEItemKey.of(getRecipeRemainder(slot, itemKey));
-            if (hasLastRem && lastRemInput != itemKey) {
-                if (remainderCache == null) {
-                    remainderCache = new AEKeyObjectMap<>(4);
-                } else if (remainderCache.size() >= MAX_CACHE_ENTRIES) {
-                    remainderCache.clear();
+                if (remainderCache != null) {
+                    var cached = remainderCache.get(itemKey);
+                    if (cached != null) {
+                        var rem = cached == NO_REMAINDER ? null : (AEKey) cached;
+                        lastRemInput = itemKey;
+                        lastRemOutput = rem;
+                        hasLastRem = true;
+                        return rem;
+                    }
                 }
-                remainderCache.put(lastRemInput, lastRemOutput == null ? NO_REMAINDER : lastRemOutput);
-                remainderCache.put(itemKey, rem == null ? NO_REMAINDER : rem);
-            } else if (remainderCache != null) {
-                if (remainderCache.size() >= MAX_CACHE_ENTRIES) {
-                    remainderCache.clear();
+                var rem = AEItemKey.of(getRecipeRemainder(slot, itemKey));
+                if (hasLastRem && lastRemInput != itemKey) {
+                    if (remainderCache == null) {
+                        remainderCache = new AEKeyObjectMap<>(4);
+                    } else if (remainderCache.size() >= MAX_CACHE_ENTRIES) {
+                        remainderCache.clear();
+                    }
+                    remainderCache.put(lastRemInput, lastRemOutput == null ? NO_REMAINDER : lastRemOutput);
+                    remainderCache.put(itemKey, rem == null ? NO_REMAINDER : rem);
                 }
-                remainderCache.put(itemKey, rem == null ? NO_REMAINDER : rem);
+                lastRemInput = itemKey;
+                lastRemOutput = rem;
+                hasLastRem = true;
+                return rem;
             }
-            lastRemInput = itemKey;
-            lastRemOutput = rem;
-            hasLastRem = true;
-            return rem;
         }
     }
 }

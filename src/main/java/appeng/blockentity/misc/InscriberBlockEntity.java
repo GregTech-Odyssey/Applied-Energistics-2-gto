@@ -302,17 +302,7 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
     private boolean hasCraftWork() {
         var task = this.getTask();
         if (task != null) {
-            // Read-only probe against output slot 1 avoids allocating task.getResultItem().copy() every tick.
-            var result = task.getResultItem();
-            if (result.isEmpty()) {
-                return true;
-            }
-            var existing = sideItemHandler.getStackInSlot(1);
-            int limit = Math.min(result.getMaxStackSize(), sideItemHandler.getSlotLimit(1));
-            if (existing.isEmpty()) {
-                return result.getCount() <= limit && sideItemHandler.isItemValid(1, result);
-            }
-            return existing.getCount() + result.getCount() <= limit && ItemStack.isSameItemSameTags(existing, result);
+            return sideItemHandler.insertItem(1, task.getResultItem(), true).isEmpty();
         }
 
         this.setProcessingTime(0);
