@@ -561,7 +561,8 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         // This is a reference to the real inventory used by this machine
         private final InternalInventory server;
         private final ItemStack[] seen;
-        // Each new tracker starts at zero. Both sides increment once per transmitted slot, including full updates.
+        // All slots sent in one packet share a revision. Unchanged slots keep their previous revision.
+        private int revision;
         private final int[] revisions;
 
         public ContainerTracker(PatternContainer container, InternalInventory patterns, PatternContainerGroup group) {
@@ -575,13 +576,14 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         }
 
         public PatternAccessTerminalPacket createFullPacket() {
+            revision++;
             var slots = new Int2ObjectArrayMap<ItemStack>(server.size());
             for (int i = 0; i < server.size(); i++) {
                 var stack = server.getStackInSlot(i);
                 seen[i] = stack;
                 if (!stack.isEmpty()) {
                     slots.put(i, stack);
-                    revisions[i]++;
+                    revisions[i] = revision;
                     client.setItemDirect(i, stack.copy());
                 }
             }
@@ -591,7 +593,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                     server.size(),
                     sortBy,
                     group,
-                    slots);
+                    slots, revision);
         }
 
         @Nullable
@@ -601,19 +603,20 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 return null;
             }
 
+            revision++;
             var slots = new Int2ObjectArrayMap<ItemStack>(changedSlots.size());
             for (int i = 0; i < changedSlots.size(); i++) {
                 var slot = changedSlots.getInt(i);
                 var stack = server.getStackInSlot(slot);
                 seen[slot] = stack;
-                revisions[slot]++;
+                revisions[slot] = revision;
                 client.setItemDirect(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
                 slots.put(slot, stack);
             }
 
             return PatternAccessTerminalPacket.incrementalUpdate(
                     serverId,
-                    slots);
+                    slots, revision);
         }
 
         @Nullable

@@ -569,14 +569,14 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             long sortBy,
             PatternContainerGroup group,
             int inventorySize,
-            Int2ObjectMap<ItemStack> slots) {
+            Int2ObjectMap<ItemStack> slots, int revision) {
         var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
         var previous = this.byId.put(inventoryId, record);
         if (previous != null) {
             for (var output : previous.primaryOutputs)
                 gto$removeOutput(output);
         }
-        gto$updateSlots(record, slots);
+        gto$updateSlots(record, slots, revision);
 
         // invalid caches on refresh
         this.cachedSearches.clear();
@@ -584,14 +584,14 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     public void postIncrementalUpdate(long inventoryId,
-            Int2ObjectMap<ItemStack> slots) {
+            Int2ObjectMap<ItemStack> slots, int revision) {
         var record = byId.get(inventoryId);
         if (record == null) {
             LOGGER.warn("Ignoring incremental update for unknown inventory id {}", inventoryId);
             return;
         }
 
-        gto$updateSlots(record, slots);
+        gto$updateSlots(record, slots, revision);
         this.cachedSearches.clear();
         if (this.gto$filterDuplicates || this.gto$filterInvalid || !searchField.getValue().isEmpty()) {
             this.refreshList();
@@ -773,11 +773,11 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         }
     }
 
-    private void gto$updateSlots(PatternContainerRecord record, Int2ObjectMap<ItemStack> slots) {
+    private void gto$updateSlots(PatternContainerRecord record, Int2ObjectMap<ItemStack> slots, int revision) {
         for (var entry : slots.int2ObjectEntrySet()) {
             int slot = entry.getIntKey();
             var stack = entry.getValue();
-            record.revisions[slot]++;
+            record.revisions[slot] = revision;
             gto$deselectSlot(record.getServerId(), slot);
             gto$removeOutput(record.primaryOutputs[slot]);
             record.getInventory().setItemDirect(slot, stack);

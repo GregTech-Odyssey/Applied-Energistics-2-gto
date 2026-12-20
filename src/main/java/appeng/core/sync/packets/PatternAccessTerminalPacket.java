@@ -1,5 +1,7 @@
 package appeng.core.sync.packets;
 
+import org.jetbrains.annotations.Nullable;
+
 import io.netty.buffer.Unpooled;
 
 import net.minecraft.client.Minecraft;
@@ -13,6 +15,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 
 import appeng.api.implementations.blockentities.PatternContainerGroup;
+import appeng.client.gui.AESubScreen;
 import appeng.client.gui.me.patternaccess.PatternAccessTermScreen;
 import appeng.core.sync.BasePacket;
 
@@ -23,6 +26,7 @@ import appeng.core.sync.BasePacket;
 public class PatternAccessTerminalPacket extends BasePacket {
 
     // input.
+    private int revision;
     private boolean fullUpdate;
     private long inventoryId;
     private int inventorySize; // Only valid if fullUpdate
@@ -46,6 +50,8 @@ public class PatternAccessTerminalPacket extends BasePacket {
             var item = stream.readItem();
             slots.put(slot, item);
         }
+        // Older servers end the packet after the slots. Revision zero cannot authorize a move.
+        revision = stream.isReadable() ? stream.readVarInt() : 0;
     }
 
     // api
@@ -54,7 +60,7 @@ public class PatternAccessTerminalPacket extends BasePacket {
             int inventorySize,
             long sortBy,
             PatternContainerGroup group,
-            Int2ObjectMap<ItemStack> slots) {
+            Int2ObjectMap<ItemStack> slots, int revision) {
         FriendlyByteBuf data = new FriendlyByteBuf(Unpooled.buffer(2048));
         data.writeInt(this.getPacketID());
         data.writeVarLong(inventoryId);
@@ -69,6 +75,7 @@ public class PatternAccessTerminalPacket extends BasePacket {
             data.writeVarInt(entry.getIntKey());
             data.writeItem(entry.getValue());
         }
+        data.writeVarInt(revision);
         this.configureWrite(data);
     }
 
@@ -76,35 +83,46 @@ public class PatternAccessTerminalPacket extends BasePacket {
             int inventorySize,
             long sortBy,
             PatternContainerGroup group,
-            Int2ObjectMap<ItemStack> slots) {
+            Int2ObjectMap<ItemStack> slots, int revision) {
         return new PatternAccessTerminalPacket(
                 true,
                 inventoryId,
                 inventorySize,
                 sortBy,
                 group,
-                slots);
+                slots, revision);
     }
 
     public static PatternAccessTerminalPacket incrementalUpdate(long inventoryId,
-            Int2ObjectMap<ItemStack> slots) {
+            Int2ObjectMap<ItemStack> slots, int revision) {
         return new PatternAccessTerminalPacket(
                 false,
                 inventoryId,
                 0,
                 0,
                 null,
-                slots);
+                slots, revision);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    @Nullable
+    static PatternAccessTermScreen<?> currentTerminal() {
+        var screen = Minecraft.getInstance().screen;
+        while (screen instanceof AESubScreen<?, ?> subScreen) {
+            screen = subScreen.getParent();
+        }
+        return screen instanceof PatternAccessTermScreen<?> terminal ? terminal : null;
     }
 
     @Override
     @OnlyIn(Dist.CLIENT)
     public void clientPacketData(Player player) {
-        if (Minecraft.getInstance().screen instanceof PatternAccessTermScreen<?> patternAccessTerminal) {
+        var patternAccessTerminal = currentTerminal();
+        if (patternAccessTerminal != null) {
             if (fullUpdate) {
-                patternAccessTerminal.postFullUpdate(this.inventoryId, sortBy, group, inventorySize, slots);
+                patternAccessTerminal.postFullUpdate(this.inventoryId, sortBy, group, inventorySize, slots, revision);
             } else {
-                patternAccessTerminal.postIncrementalUpdate(this.inventoryId, slots);
+                patternAccessTerminal.postIncrementalUpdate(this.inventoryId, slots, revision);
             }
         }
     }
