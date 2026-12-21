@@ -150,6 +150,18 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         sendClientAction(ACTION_BATCH_MOVE, sb.toString());
     }
 
+    private static void restoreSlot(InternalInventory inventory, int slot, ItemStack stack) {
+        try {
+            inventory.setItemDirect(slot, stack);
+        } catch (RuntimeException failure) {
+            // A provider callback can fail after the stack has already been restored.
+            if (!ItemStack.matches(inventory.getStackInSlot(slot), stack)) {
+                throw failure;
+            }
+            AELog.warn(failure);
+        }
+    }
+
     private void rejectBatchMove() {
         var message = ExtendedLangs.PatternBatchMoveRejected;
         getPlayer().displayClientMessage(
@@ -300,10 +312,10 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             }
         } catch (RuntimeException t) {
             for (int i = writtenTargets - 1; i >= 0; i--) {
-                targetInv.setItemDirect(reservedTargetSlots.getInt(i), ItemStack.EMPTY);
+                restoreSlot(targetInv, reservedTargetSlots.getInt(i), ItemStack.EMPTY);
             }
             for (int i = clearedSources - 1; i >= 0; i--) {
-                srcTrackers.get(i).server.setItemDirect(srcSlots.getInt(i), srcStacks.get(i));
+                restoreSlot(srcTrackers.get(i).server, srcSlots.getInt(i), srcStacks.get(i));
             }
             AELog.warn("Rolled back batch pattern move to container %s", target.container);
             AELog.warn(t);

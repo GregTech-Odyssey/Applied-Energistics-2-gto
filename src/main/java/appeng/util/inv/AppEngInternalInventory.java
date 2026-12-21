@@ -126,9 +126,12 @@ public class AppEngInternalInventory extends BaseInternalInventory {
     protected void onContentsChanged(int slot) {
         if (this.host != null && this.eventsEnabled() && !this.notifyingChanges) {
             this.notifyingChanges = true;
-            this.host.onChangeInventory(this, slot);
-            this.host.saveChanges();
-            this.notifyingChanges = false;
+            try {
+                this.host.onChangeInventory(this, slot);
+                this.host.saveChanges();
+            } finally {
+                this.notifyingChanges = false;
+            }
         }
     }
 
