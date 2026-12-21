@@ -173,6 +173,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         var target = this.byId.get(targetId);
         var grid = getGrid();
         if (target == null || grid == null || target.container.getGrid() != grid || !isVisible(target.container)) {
+            rejectBatchMove();
             return;
         }
         var level = getPlayer().level();
@@ -208,8 +209,10 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             }
             var src = this.byId.get(srcId);
             if (src == null || src.server == target.server || src.container.getGrid() != grid
-                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size())
+                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size()) {
+                rejectBatchMove();
                 return;
+            }
             if (revision == 0 || revision != src.revisions[slot]) {
                 rejectBatchMove();
                 return;
@@ -222,8 +225,10 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             if (stack.getCount() != 1 || !PatternDetailsHelper.isEncodedPattern(stack)
                     || !ItemStack.matches(stack, src.client.getStackInSlot(slot))
                     || !ItemStack.matches(stack, src.server.extractItem(slot, 1, true))
-                    || PatternDetailsHelper.decodePattern(stack, level, false) == null)
+                    || PatternDetailsHelper.decodePattern(stack, level, false) == null) {
+                rejectBatchMove();
                 return;
+            }
             srcTrackers.add(src);
             srcSlots.add(slot);
             srcStacks.add(stack.copy());
@@ -238,20 +243,21 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         var filter = new PatternSlotFilter();
         var reservedTargetSlots = new IntArrayList(moveCount);
         int targetSize = targetInv.size();
-        int searchFrom = 0;
         for (int i = 0; i < moveCount; i++) {
             var stack = srcStacks.get(i);
             int foundSlot = -1;
-            for (int s = searchFrom; s < targetSize; s++) {
+            for (int s = 0; s < targetSize; s++) {
+                if (reservedTargetSlots.contains(s))
+                    continue;
                 if (targetInv.getStackInSlot(s).isEmpty() && filter.allowInsert(targetInv, s, stack)
                         && targetInv.insertItem(s, stack, true).isEmpty()) {
                     foundSlot = s;
-                    searchFrom = s + 1;
                     break;
                 }
             }
             if (foundSlot < 0) {
                 // Not enough space in target container: abort entire batch cleanly.
+                rejectBatchMove();
                 return;
             }
             reservedTargetSlots.add(foundSlot);
@@ -289,6 +295,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             }
             AELog.warn("Rolled back batch pattern move to container %s", target.container);
             AELog.warn(t);
+            rejectBatchMove();
             return;
         }
 
@@ -529,7 +536,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         this.byId.clear();
         this.diList.clear();
 
-        sendPacketToClient(new ClearPatternAccessTerminalPacket());
+        sendPacketToClient(new ClearPatternAccessTerminalPacket(true));
 
         if (grid == null) {
             return;

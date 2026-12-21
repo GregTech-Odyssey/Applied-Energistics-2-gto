@@ -83,6 +83,14 @@ public class PatternAccessTerminalPacket extends BasePacket {
             int inventorySize,
             long sortBy,
             PatternContainerGroup group,
+            Int2ObjectMap<ItemStack> slots) {
+        return fullUpdate(inventoryId, inventorySize, sortBy, group, slots, 0);
+    }
+
+    public static PatternAccessTerminalPacket fullUpdate(long inventoryId,
+            int inventorySize,
+            long sortBy,
+            PatternContainerGroup group,
             Int2ObjectMap<ItemStack> slots, int revision) {
         return new PatternAccessTerminalPacket(
                 true,
@@ -91,6 +99,11 @@ public class PatternAccessTerminalPacket extends BasePacket {
                 sortBy,
                 group,
                 slots, revision);
+    }
+
+    public static PatternAccessTerminalPacket incrementalUpdate(long inventoryId,
+            Int2ObjectMap<ItemStack> slots) {
+        return incrementalUpdate(inventoryId, slots, 0);
     }
 
     public static PatternAccessTerminalPacket incrementalUpdate(long inventoryId,

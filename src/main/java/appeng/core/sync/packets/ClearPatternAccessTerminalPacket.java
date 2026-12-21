@@ -14,13 +14,22 @@ import appeng.core.sync.BasePacket;
  */
 public class ClearPatternAccessTerminalPacket extends BasePacket {
 
+    private final boolean supportsRevisions;
+
     public ClearPatternAccessTerminalPacket(FriendlyByteBuf stream) {
+        supportsRevisions = stream.isReadable() && stream.readBoolean();
     }
 
     // api
     public ClearPatternAccessTerminalPacket() {
+        this(false);
+    }
+
+    public ClearPatternAccessTerminalPacket(boolean supportsRevisions) {
+        this.supportsRevisions = supportsRevisions;
         FriendlyByteBuf data = new FriendlyByteBuf(Unpooled.buffer(16));
         data.writeInt(this.getPacketID());
+        data.writeBoolean(supportsRevisions);
         this.configureWrite(data);
     }
 
@@ -29,7 +38,7 @@ public class ClearPatternAccessTerminalPacket extends BasePacket {
     public void clientPacketData(Player player) {
         var patternAccessTerminal = PatternAccessTerminalPacket.currentTerminal();
         if (patternAccessTerminal != null) {
-            patternAccessTerminal.clear();
+            patternAccessTerminal.clear(supportsRevisions);
         }
     }
 }

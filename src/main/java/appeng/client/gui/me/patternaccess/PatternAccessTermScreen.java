@@ -423,10 +423,16 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     protected void slotClicked(Slot slot, int slotIdx, int mouseButton, ClickType clickType) {
         if (slot instanceof PatternSlot machineSlot) {
             if (this.gto$batchMoveMode) {
-                if (mouseButton == 1) {
+                if (clickType == ClickType.PICKUP && mouseButton == 1) {
                     this.gto$clearSelection();
                     return;
                 }
+                if (clickType == ClickType.QUICK_MOVE && mouseButton == 0) {
+                    this.gto$selectProviderPatterns(machineSlot.getMachineInv());
+                    return;
+                }
+                if (clickType != ClickType.PICKUP || mouseButton != 0)
+                    return;
                 long serverId = machineSlot.getMachineInv().getServerId();
                 var stack = machineSlot.getItem();
                 if (stack.isEmpty()) {
@@ -442,7 +448,12 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                             int[] revisions = new int[gto$selectedSlots.size()];
                             for (int i = 0; i < revisions.length; i++) {
                                 var record = byId.get(gto$selectedContainers.getLong(i));
-                                revisions[i] = record.revisions[gto$selectedSlots.getInt(i)];
+                                int selectedSlot = gto$selectedSlots.getInt(i);
+                                if (record == null || selectedSlot < 0 || selectedSlot >= record.revisions.length) {
+                                    this.gto$clearSelection();
+                                    return;
+                                }
+                                revisions[i] = record.revisions[selectedSlot];
                             }
                             this.menu.batchMovePatterns(
                                     serverId,
@@ -451,8 +462,6 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                             this.gto$clearSelection();
                         }
                     }
-                } else if (clickType == ClickType.QUICK_MOVE) {
-                    this.gto$selectProviderPatterns(machineSlot.getMachineInv());
                 } else if (machineSlot.getMachineInv().primaryOutputs[machineSlot.slot] != null) {
                     this.gto$toggleSelect(serverId, machineSlot.slot);
                 }
@@ -562,8 +571,12 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     public void clear() {
+        clear(false);
+    }
+
+    public void clear(boolean supportsRevisions) {
         this.byId.clear();
-        gto$hasRevisions = false;
+        gto$hasRevisions = supportsRevisions;
         gto$batchMoveMode = false;
         this.gto$clearSelection();
         this.gto$outputCounts.clear();
@@ -576,11 +589,25 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             long sortBy,
             PatternContainerGroup group,
             int inventorySize,
+            Int2ObjectMap<ItemStack> slots) {
+        postFullUpdate(inventoryId, sortBy, group, inventorySize, slots, 0);
+    }
+
+    public void postFullUpdate(long inventoryId,
+            long sortBy,
+            PatternContainerGroup group,
+            int inventorySize,
             Int2ObjectMap<ItemStack> slots, int revision) {
         gto$hasRevisions = revision != 0;
         var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
         var previous = this.byId.put(inventoryId, record);
         if (previous != null) {
+            for (int i = this.gto$selectedContainers.size() - 1; i >= 0; i--) {
+                if (this.gto$selectedContainers.getLong(i) == inventoryId) {
+                    this.gto$selectedContainers.removeLong(i);
+                    this.gto$selectedSlots.removeInt(i);
+                }
+            }
             for (var output : previous.primaryOutputs)
                 gto$removeOutput(output);
         }
@@ -589,6 +616,11 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         // invalid caches on refresh
         this.cachedSearches.clear();
         this.refreshList();
+    }
+
+    public void postIncrementalUpdate(long inventoryId,
+            Int2ObjectMap<ItemStack> slots) {
+        postIncrementalUpdate(inventoryId, slots, 0);
     }
 
     public void postIncrementalUpdate(long inventoryId,

@@ -18,6 +18,7 @@
 
 package appeng.crafting.pattern;
 
+import java.lang.ref.WeakReference;
 import java.util.Objects;
 
 import org.jetbrains.annotations.Nullable;
@@ -505,23 +506,23 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
 
     private static final class SlotValidCache {
         private AEItemKey lastKey;
-        private Level lastLevel;
+        private WeakReference<Level> lastLevel;
         private boolean lastResult;
         @Nullable
         private AEKeyObjectMap<AEItemKey, Boolean> map;
         @Nullable
-        private Level mapLevel;
+        private WeakReference<Level> mapLevel;
 
         @Nullable
         Boolean get(AEItemKey key, Level level) {
-            if (lastKey == key && lastLevel == level) {
+            if (lastKey == key && lastLevel != null && lastLevel.get() == level) {
                 return lastResult;
             }
-            if (map != null && mapLevel == level) {
+            if (map != null && mapLevel.get() == level) {
                 var cached = map.get(key);
                 if (cached != null) {
                     lastKey = key;
-                    lastLevel = level;
+                    lastLevel = mapLevel;
                     lastResult = cached;
                     return cached;
                 }
@@ -530,26 +531,26 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         }
 
         void put(AEItemKey key, Level level, boolean result) {
-            if (lastKey != null && (lastKey != key || lastLevel != level)) {
+            if (lastKey != null && (lastKey != key || lastLevel == null || lastLevel.get() != level)) {
                 if (map == null) {
                     map = new AEKeyObjectMap<>(4);
-                    mapLevel = level;
-                } else if (mapLevel != level || map.size() >= MAX_CACHE_ENTRIES) {
+                    mapLevel = new WeakReference<>(level);
+                } else if (mapLevel.get() != level || map.size() >= MAX_CACHE_ENTRIES) {
                     map.clear();
-                    mapLevel = level;
+                    mapLevel = new WeakReference<>(level);
                 }
-                if (lastLevel == level) {
+                if (lastLevel != null && lastLevel.get() == level) {
                     map.put(lastKey, lastResult);
                 }
                 map.put(key, result);
-            } else if (map != null && mapLevel == level) {
+            } else if (map != null && mapLevel.get() == level) {
                 if (map.size() >= MAX_CACHE_ENTRIES) {
                     map.clear();
                 }
                 map.put(key, result);
             }
             lastKey = key;
-            lastLevel = level;
+            lastLevel = map != null && mapLevel.get() == level ? mapLevel : new WeakReference<>(level);
             lastResult = result;
         }
     }
