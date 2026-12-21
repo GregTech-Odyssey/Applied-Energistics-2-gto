@@ -20,6 +20,7 @@ package appeng.menu.implementations;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,6 +33,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
@@ -60,12 +62,16 @@ import appeng.util.inv.FilteredInternalInventory;
 import appeng.util.inv.filter.IAEItemFilter;
 
 import com.gto.ae.api.config.ExtendedSettings;
+import com.gto.ae.core.localization.ExtendedLangs;
 import com.gto.ae.menu.ShowMolecularAssembler;
 
 /**
  * @see PatternAccessTermScreen
  */
 public class PatternAccessTermMenu extends AEBaseMenu {
+
+    private static final String ACTION_BATCH_MOVE = "gto_batch_move";
+    public static final int MAX_BATCH_MOVE_COUNT = 256;
 
     private static final ResourceLocation EX_ASSEMBLER_ID = new ResourceLocation("expatternprovider",
             "ex_molecular_assembler");
@@ -120,6 +126,193 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             this.createPlayerInventorySlots(ip);
         }
         gtolib$showMolecularAssembler = ShowMolecularAssembler.ALL;
+        registerClientAction(ACTION_BATCH_MOVE, String.class, this::handleBatchMove);
+    }
+
+    public void batchMovePatterns(long targetInventoryId, long[] srcInventoryIds, int[] srcSlots, int[] revisions) {
+        if (srcInventoryIds.length == 0 || srcInventoryIds.length != srcSlots.length
+                || revisions.length != srcSlots.length) {
+            return;
+        }
+        int count = srcInventoryIds.length;
+        if (count > MAX_BATCH_MOVE_COUNT)
+            return;
+        var sb = new StringBuilder(count * 16 + 24);
+        sb.append(targetInventoryId).append(';');
+        for (int i = 0; i < count; i++) {
+            if (srcInventoryIds[i] == targetInventoryId)
+                continue;
+            if (sb.charAt(sb.length() - 1) != ';') {
+                sb.append(',');
+            }
+            sb.append(srcInventoryIds[i]).append(':').append(srcSlots[i]).append(':').append(revisions[i]);
+        }
+        sendClientAction(ACTION_BATCH_MOVE, sb.toString());
+    }
+
+    private void rejectBatchMove() {
+        var message = ExtendedLangs.PatternBatchMoveRejected;
+        getPlayer().displayClientMessage(
+                Component.translatableWithFallback(message.getTranslationKey(), message.getEnglishText()), false);
+    }
+
+    private void handleBatchMove(String payload) {
+        if (isClientSide() || payload == null || payload.isEmpty()) {
+            return;
+        }
+        int sep = payload.indexOf(';');
+        if (sep <= 0 || sep >= payload.length() - 1) {
+            return;
+        }
+        final long targetId;
+        try {
+            targetId = Long.parseLong(payload.substring(0, sep));
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        var target = this.byId.get(targetId);
+        var grid = getGrid();
+        if (target == null || grid == null || target.container.getGrid() != grid || !isVisible(target.container)) {
+            rejectBatchMove();
+            return;
+        }
+        var level = getPlayer().level();
+
+        var srcTrackers = new ObjectArrayList<ContainerTracker>();
+        var srcSlots = new IntArrayList();
+        var srcStacks = new ObjectArrayList<ItemStack>();
+        int cursor = sep + 1;
+        while (true) {
+            if (srcSlots.size() == MAX_BATCH_MOVE_COUNT)
+                return;
+            int comma = payload.indexOf(',', cursor);
+            int end = comma == -1 ? payload.length() : comma;
+            int colon = payload.indexOf(':', cursor);
+            if (colon <= cursor || colon >= end - 1)
+                return;
+            int revisionSep = payload.indexOf(':', colon + 1);
+            if (revisionSep < 0 || revisionSep >= end) {
+                rejectBatchMove();
+                return;
+            }
+            if (revisionSep <= colon + 1 || revisionSep >= end - 1)
+                return;
+            final int revision;
+            final long srcId;
+            final int slot;
+            try {
+                srcId = Long.parseLong(payload, cursor, colon, 10);
+                slot = Integer.parseInt(payload, colon + 1, revisionSep, 10);
+                revision = Integer.parseInt(payload, revisionSep + 1, end, 10);
+            } catch (NumberFormatException ignored) {
+                return;
+            }
+            var src = this.byId.get(srcId);
+            if (src == null || src.server == target.server || src.container.getGrid() != grid
+                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size()) {
+                rejectBatchMove();
+                return;
+            }
+            if (revision == 0 || revision != src.revisions[slot]) {
+                rejectBatchMove();
+                return;
+            }
+            for (int i = 0; i < srcSlots.size(); i++) {
+                if (srcTrackers.get(i).server == src.server && srcSlots.getInt(i) == slot)
+                    return;
+            }
+            var stack = src.server.getStackInSlot(slot);
+            if (stack.getCount() != 1 || !PatternDetailsHelper.isEncodedPattern(stack)
+                    || !ItemStack.matches(stack, src.client.getStackInSlot(slot))
+                    || !ItemStack.matches(stack, src.server.extractItem(slot, 1, true))
+                    || PatternDetailsHelper.decodePattern(stack, level, false) == null) {
+                rejectBatchMove();
+                return;
+            }
+            srcTrackers.add(src);
+            srcSlots.add(slot);
+            srcStacks.add(stack.copy());
+            if (comma == -1)
+                break;
+            cursor = comma + 1;
+        }
+        int moveCount = srcSlots.size();
+
+        // Pre-reserve target empty slots before mutating any inventory.
+        var targetInv = target.server;
+        var filter = new PatternSlotFilter();
+        var reservedTargetSlots = new IntArrayList(moveCount);
+        int targetSize = targetInv.size();
+        for (int i = 0; i < moveCount; i++) {
+            var stack = srcStacks.get(i);
+            int foundSlot = -1;
+            for (int s = 0; s < targetSize; s++) {
+                if (reservedTargetSlots.contains(s))
+                    continue;
+                if (targetInv.getStackInSlot(s).isEmpty() && filter.allowInsert(targetInv, s, stack)
+                        && targetInv.insertItem(s, stack, true).isEmpty()) {
+                    foundSlot = s;
+                    break;
+                }
+            }
+            if (foundSlot < 0) {
+                // Not enough space in target container: abort entire batch cleanly.
+                rejectBatchMove();
+                return;
+            }
+            reservedTargetSlots.add(foundSlot);
+        }
+
+        int writtenTargets = 0;
+        int clearedSources = 0;
+        try {
+            for (int i = 0; i < moveCount; i++) {
+                var source = srcTrackers.get(i).server;
+                int slot = srcSlots.getInt(i);
+                var stack = srcStacks.get(i);
+                if (!ItemStack.matches(source.getStackInSlot(slot), stack)) {
+                    throw new IllegalStateException("Pattern source changed during move");
+                }
+                clearedSources++;
+                try {
+                    if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
+                        throw new IllegalStateException("Pattern extraction failed");
+                    }
+                } catch (RuntimeException failure) {
+                    if (ItemStack.matches(source.getStackInSlot(slot), stack))
+                        clearedSources--;
+                    throw failure;
+                }
+                int dstSlot = reservedTargetSlots.getInt(i);
+                if (!targetInv.getStackInSlot(dstSlot).isEmpty()) {
+                    throw new IllegalStateException("Pattern destination changed during move");
+                }
+                writtenTargets++;
+                try {
+                    if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
+                        throw new IllegalStateException("Pattern insertion failed");
+                    }
+                } catch (RuntimeException failure) {
+                    if (targetInv.getStackInSlot(dstSlot).isEmpty())
+                        writtenTargets--;
+                    throw failure;
+                }
+            }
+        } catch (RuntimeException t) {
+            for (int i = writtenTargets - 1; i >= 0; i--) {
+                targetInv.setItemDirect(reservedTargetSlots.getInt(i), ItemStack.EMPTY);
+            }
+            for (int i = clearedSources - 1; i >= 0; i--) {
+                srcTrackers.get(i).server.setItemDirect(srcSlots.getInt(i), srcStacks.get(i));
+            }
+            AELog.warn("Rolled back batch pattern move to container %s", target.container);
+            AELog.warn(t);
+            rejectBatchMove();
+            return;
+        }
+
+        updatePatterns = true;
+        broadcastPatternChange();
     }
 
     @Override
@@ -355,7 +548,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         this.byId.clear();
         this.diList.clear();
 
-        sendPacketToClient(new ClearPatternAccessTerminalPacket());
+        sendPacketToClient(new ClearPatternAccessTerminalPacket(true));
 
         if (grid == null) {
             return;
@@ -402,23 +595,29 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         // This is a reference to the real inventory used by this machine
         private final InternalInventory server;
         private final ItemStack[] seen;
+        // All slots sent in one packet share a revision. Unchanged slots keep their previous revision.
+        private int revision;
+        private final int[] revisions;
 
         public ContainerTracker(PatternContainer container, InternalInventory patterns, PatternContainerGroup group) {
             this.container = container;
             this.server = patterns;
             this.client = new AppEngInternalInventory(this.server.size());
             this.seen = new ItemStack[this.server.size()];
+            this.revisions = new int[this.server.size()];
             this.group = group;
             this.sortBy = container.getTerminalSortOrder();
         }
 
         public PatternAccessTerminalPacket createFullPacket() {
+            revision++;
             var slots = new Int2ObjectArrayMap<ItemStack>(server.size());
             for (int i = 0; i < server.size(); i++) {
                 var stack = server.getStackInSlot(i);
                 seen[i] = stack;
                 if (!stack.isEmpty()) {
                     slots.put(i, stack);
+                    revisions[i] = revision;
                     client.setItemDirect(i, stack.copy());
                 }
             }
@@ -428,7 +627,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                     server.size(),
                     sortBy,
                     group,
-                    slots);
+                    slots, revision);
         }
 
         @Nullable
@@ -438,19 +637,20 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 return null;
             }
 
+            revision++;
             var slots = new Int2ObjectArrayMap<ItemStack>(changedSlots.size());
             for (int i = 0; i < changedSlots.size(); i++) {
                 var slot = changedSlots.getInt(i);
                 var stack = server.getStackInSlot(slot);
                 seen[slot] = stack;
-                // "update" client side.
+                revisions[slot] = revision;
                 client.setItemDirect(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
                 slots.put(slot, stack);
             }
 
             return PatternAccessTerminalPacket.incrementalUpdate(
                     serverId,
-                    slots);
+                    slots, revision);
         }
 
         @Nullable

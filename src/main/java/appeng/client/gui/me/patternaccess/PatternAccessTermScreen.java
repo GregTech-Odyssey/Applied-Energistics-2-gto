@@ -35,7 +35,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.locale.Language;
@@ -48,13 +47,17 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 import appeng.api.config.Settings;
 import appeng.api.config.ShowPatternProviders;
 import appeng.api.config.TerminalStyle;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.implementations.blockentities.PatternContainerGroup;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyIntMap;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
@@ -62,6 +65,7 @@ import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.Scrollbar;
 import appeng.client.gui.widgets.ServerSettingToggleButton;
 import appeng.client.gui.widgets.SettingToggleButton;
+import appeng.client.gui.widgets.ToggleButton;
 import appeng.client.guidebook.document.LytRect;
 import appeng.client.guidebook.render.SimpleRenderContext;
 import appeng.core.AEConfig;
@@ -73,6 +77,7 @@ import appeng.helpers.InventoryAction;
 import appeng.menu.implementations.PatternAccessTermMenu;
 
 import com.gto.ae.api.config.ExtendedSettings;
+import com.gto.ae.client.gui.IconsExtended;
 import com.gto.ae.client.gui.widgets.ExpandableToggleButton;
 import com.gto.ae.core.localization.ExtendedLangs;
 import com.gto.ae.menu.ShowMolecularAssembler;
@@ -145,6 +150,16 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     private final Scrollbar scrollbar;
     private final AETextField searchField;
     private final ExpandableToggleButton<ShowMolecularAssembler> gtolib$showMolecularAssembler;
+    private final ToggleButton gto$duplicateFilterButton;
+    private final ToggleButton gto$invalidFilterButton;
+    private final ToggleButton gto$batchMoveButton;
+    private boolean gto$filterDuplicates;
+    private boolean gto$filterInvalid;
+    private boolean gto$batchMoveMode;
+    private boolean gto$hasRevisions;
+    private final AEKeyIntMap<AEKey> gto$outputCounts = new AEKeyIntMap<>();
+    private final LongArrayList gto$selectedContainers = new LongArrayList();
+    private final IntArrayList gto$selectedSlots = new IntArrayList();
 
     private int visibleRows = 0;
 
@@ -176,6 +191,47 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                 ShowMolecularAssembler.ALL,
                 ExpandableToggleButton::sendToServer, ExpandableToggleButton.LayoutDirection.LEFT);
         this.addToLeftToolbar(gtolib$showMolecularAssembler);
+
+        this.gto$duplicateFilterButton = new ToggleButton(
+                IconsExtended.FILTER_BOTH,
+                IconsExtended.FILTER_NONE,
+                ExtendedLangs.PatternFilterDuplicates.text(),
+                ExtendedLangs.PatternFilterDuplicatesDesc.text(),
+                state -> {
+                    this.gto$filterDuplicates = state;
+                    this.cachedSearches.clear();
+                    this.refreshList();
+                });
+        this.addToLeftToolbar(this.gto$duplicateFilterButton);
+
+        this.gto$invalidFilterButton = new ToggleButton(
+                IconsExtended.WORLING_STATUS_BUSY,
+                IconsExtended.WORLING_STATUS_NONE,
+                ExtendedLangs.PatternFilterInvalid.text(),
+                ExtendedLangs.PatternFilterInvalidDesc.text(),
+                state -> {
+                    this.gto$filterInvalid = state;
+                    this.cachedSearches.clear();
+                    this.refreshList();
+                });
+        this.addToLeftToolbar(this.gto$invalidFilterButton);
+
+        this.gto$batchMoveButton = new ToggleButton(
+                IconsExtended.ENCODING_TO_INVENTORY,
+                IconsExtended.VIEW_UNLOCKED,
+                ExtendedLangs.PatternBatchMove.text(),
+                ExtendedLangs.PatternBatchMoveDesc.text(),
+                state -> {
+                    if (state && !gto$hasRevisions) {
+                        menu.getPlayer().displayClientMessage(ExtendedLangs.PatternBatchMoveUnavailable.text(), false);
+                        return;
+                    }
+                    this.gto$batchMoveMode = state;
+                    if (!state) {
+                        this.gto$clearSelection();
+                    }
+                });
+        this.addToLeftToolbar(this.gto$batchMoveButton);
     }
 
     @Override
@@ -201,7 +257,6 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         this.menu.slots.removeIf(slot -> slot instanceof PatternSlot);
 
         int textColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
-        var level = Minecraft.getInstance().level;
 
         final int scrollLevel = scrollbar.getCurrentScroll();
         boolean scrollingGroupHovered = false;
@@ -219,15 +274,33 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                                 (i + 1) * SLOT_SIZE);
                         this.menu.slots.add(slot);
 
-                        // Indicate invalid patterns
+                        // Indicate invalid, duplicate, and batch-selected patterns
                         var pattern = container.getInventory().getStackInSlot(offset + col);
-                        if (!pattern.isEmpty() && PatternDetailsHelper.decodePattern(pattern, level, false) == null) {
+                        if (!pattern.isEmpty()) {
+                            var output = container.primaryOutputs[offset + col];
+                            if (output == null) {
+                                guiGraphics.fill(
+                                        slot.x,
+                                        slot.y,
+                                        slot.x + 16,
+                                        slot.y + 16,
+                                        0x7fff0000);
+                            } else if (this.gto$outputCounts.getInt(output) > 1) {
+                                guiGraphics.fill(
+                                        slot.x,
+                                        slot.y,
+                                        slot.x + 16,
+                                        slot.y + 16,
+                                        0x55ffaa00);
+                            }
+                        }
+                        if (this.gto$batchMoveMode && this.gto$isSelected(container.getServerId(), offset + col)) {
                             guiGraphics.fill(
                                     slot.x,
                                     slot.y,
                                     slot.x + 16,
                                     slot.y + 16,
-                                    0x7fff0000);
+                                    0x663399ff);
                         }
                     }
                 } else if (row instanceof GroupHeaderRow(PatternContainerGroup group)) {
@@ -349,6 +422,52 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     @Override
     protected void slotClicked(Slot slot, int slotIdx, int mouseButton, ClickType clickType) {
         if (slot instanceof PatternSlot machineSlot) {
+            if (this.gto$batchMoveMode) {
+                if (clickType == ClickType.PICKUP && mouseButton == 1) {
+                    this.gto$clearSelection();
+                    return;
+                }
+                if (clickType == ClickType.QUICK_MOVE && mouseButton == 0) {
+                    this.gto$selectProviderPatterns(machineSlot.getMachineInv());
+                    return;
+                }
+                if (clickType != ClickType.PICKUP || mouseButton != 0)
+                    return;
+                long serverId = machineSlot.getMachineInv().getServerId();
+                var stack = machineSlot.getItem();
+                if (stack.isEmpty()) {
+                    if (!this.gto$selectedSlots.isEmpty()) {
+                        boolean hasOtherContainer = false;
+                        for (int i = 0, n = this.gto$selectedContainers.size(); i < n; i++) {
+                            if (this.gto$selectedContainers.getLong(i) != serverId) {
+                                hasOtherContainer = true;
+                                break;
+                            }
+                        }
+                        if (hasOtherContainer) {
+                            int[] revisions = new int[gto$selectedSlots.size()];
+                            for (int i = 0; i < revisions.length; i++) {
+                                var record = byId.get(gto$selectedContainers.getLong(i));
+                                int selectedSlot = gto$selectedSlots.getInt(i);
+                                if (record == null || selectedSlot < 0 || selectedSlot >= record.revisions.length) {
+                                    this.gto$clearSelection();
+                                    return;
+                                }
+                                revisions[i] = record.revisions[selectedSlot];
+                            }
+                            this.menu.batchMovePatterns(
+                                    serverId,
+                                    this.gto$selectedContainers.toLongArray(),
+                                    this.gto$selectedSlots.toIntArray(), revisions);
+                            this.gto$clearSelection();
+                        }
+                    }
+                } else if (machineSlot.getMachineInv().primaryOutputs[machineSlot.slot] != null) {
+                    this.gto$toggleSelect(serverId, machineSlot.slot);
+                }
+                return;
+            }
+
             InventoryAction action = null;
 
             switch (clickType) {
@@ -452,7 +571,15 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     public void clear() {
+        clear(false);
+    }
+
+    public void clear(boolean supportsRevisions) {
         this.byId.clear();
+        gto$hasRevisions = supportsRevisions;
+        gto$batchMoveMode = false;
+        this.gto$clearSelection();
+        this.gto$outputCounts.clear();
         // invalid caches on refresh
         this.cachedSearches.clear();
         this.refreshList();
@@ -463,13 +590,28 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             PatternContainerGroup group,
             int inventorySize,
             Int2ObjectMap<ItemStack> slots) {
-        var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
-        this.byId.put(inventoryId, record);
+        postFullUpdate(inventoryId, sortBy, group, inventorySize, slots, 0);
+    }
 
-        var inventory = record.getInventory();
-        for (var entry : slots.int2ObjectEntrySet()) {
-            inventory.setItemDirect(entry.getIntKey(), entry.getValue());
+    public void postFullUpdate(long inventoryId,
+            long sortBy,
+            PatternContainerGroup group,
+            int inventorySize,
+            Int2ObjectMap<ItemStack> slots, int revision) {
+        gto$hasRevisions = revision != 0;
+        var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
+        var previous = this.byId.put(inventoryId, record);
+        if (previous != null) {
+            for (int i = this.gto$selectedContainers.size() - 1; i >= 0; i--) {
+                if (this.gto$selectedContainers.getLong(i) == inventoryId) {
+                    this.gto$selectedContainers.removeLong(i);
+                    this.gto$selectedSlots.removeInt(i);
+                }
+            }
+            for (var output : previous.primaryOutputs)
+                gto$removeOutput(output);
         }
+        gto$updateSlots(record, slots, revision);
 
         // invalid caches on refresh
         this.cachedSearches.clear();
@@ -478,15 +620,21 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
 
     public void postIncrementalUpdate(long inventoryId,
             Int2ObjectMap<ItemStack> slots) {
+        postIncrementalUpdate(inventoryId, slots, 0);
+    }
+
+    public void postIncrementalUpdate(long inventoryId,
+            Int2ObjectMap<ItemStack> slots, int revision) {
         var record = byId.get(inventoryId);
         if (record == null) {
             LOGGER.warn("Ignoring incremental update for unknown inventory id {}", inventoryId);
             return;
         }
 
-        var inventory = record.getInventory();
-        for (var entry : slots.int2ObjectEntrySet()) {
-            inventory.setItemDirect(entry.getIntKey(), entry.getValue());
+        gto$updateSlots(record, slots, revision);
+        this.cachedSearches.clear();
+        if (this.gto$filterDuplicates || this.gto$filterInvalid || !searchField.getValue().isEmpty()) {
+            this.refreshList();
         }
     }
 
@@ -495,6 +643,9 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         super.updateBeforeRender();
         this.showPatternProviders.set(menu.getShownProviders());
         this.gtolib$showMolecularAssembler.set(menu.gtolib$showMolecularAssembler);
+        this.gto$duplicateFilterButton.setState(this.gto$filterDuplicates);
+        this.gto$invalidFilterButton.setState(this.gto$filterInvalid);
+        this.gto$batchMoveButton.setState(this.gto$batchMoveMode);
     }
 
     /**
@@ -511,6 +662,12 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         final boolean rebuild = cachedSearch.isEmpty();
 
         for (PatternContainerRecord entry : this.byId.values()) {
+            if (this.gto$filterDuplicates && !this.gto$hasDuplicatePattern(entry)) {
+                continue;
+            }
+            if (this.gto$filterInvalid && !this.gto$hasInvalidPattern(entry)) {
+                continue;
+            }
             // ignore inventory if not doing a full rebuild or cache already marks it as miss.
             if (!rebuild && !cachedSearch.contains(entry)) {
                 continue;
@@ -648,6 +805,106 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         var texture = AppEng.makeId("textures/guis/patternaccessterminal.png");
         guiGraphics.blit(texture, offsetX, offsetY, srcRect.getX(), srcRect.getY(), srcRect.getWidth(),
                 srcRect.getHeight());
+    }
+
+    private void gto$removeOutput(AEKey output) {
+        if (output != null && gto$outputCounts.addTo(output, -1) == 1) {
+            gto$outputCounts.removeInt(output);
+        }
+    }
+
+    private void gto$updateSlots(PatternContainerRecord record, Int2ObjectMap<ItemStack> slots, int revision) {
+        for (var entry : slots.int2ObjectEntrySet()) {
+            int slot = entry.getIntKey();
+            var stack = entry.getValue();
+            record.revisions[slot] = revision;
+            gto$deselectSlot(record.getServerId(), slot);
+            gto$removeOutput(record.primaryOutputs[slot]);
+            record.getInventory().setItemDirect(slot, stack);
+            var pattern = stack.isEmpty() ? null : PatternDetailsHelper.decodePattern(stack, minecraft.level, false);
+            var output = pattern == null ? null : pattern.getPrimaryOutput().what();
+            record.primaryOutputs[slot] = output;
+            if (output != null)
+                gto$outputCounts.addTo(output, 1);
+        }
+    }
+
+    private void gto$deselectSlot(long serverId, int slot) {
+        for (int i = 0, n = this.gto$selectedSlots.size(); i < n; i++) {
+            if (this.gto$selectedContainers.getLong(i) == serverId && this.gto$selectedSlots.getInt(i) == slot) {
+                int last = n - 1;
+                if (i != last) {
+                    this.gto$selectedContainers.set(i, this.gto$selectedContainers.getLong(last));
+                    this.gto$selectedSlots.set(i, this.gto$selectedSlots.getInt(last));
+                }
+                this.gto$selectedContainers.removeLong(last);
+                this.gto$selectedSlots.removeInt(last);
+                return;
+            }
+        }
+    }
+
+    private boolean gto$hasDuplicatePattern(PatternContainerRecord record) {
+        for (var output : record.primaryOutputs) {
+            if (output != null && gto$outputCounts.getInt(output) > 1)
+                return true;
+        }
+        return false;
+    }
+
+    private boolean gto$hasInvalidPattern(PatternContainerRecord record) {
+        var inv = record.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            if (record.primaryOutputs[i] == null && !inv.getStackInSlot(i).isEmpty())
+                return true;
+        }
+        return false;
+    }
+
+    private void gto$clearSelection() {
+        this.gto$selectedContainers.clear();
+        this.gto$selectedSlots.clear();
+    }
+
+    private boolean gto$isSelected(long serverId, int slot) {
+        for (int i = 0, n = this.gto$selectedSlots.size(); i < n; i++) {
+            if (this.gto$selectedContainers.getLong(i) == serverId && this.gto$selectedSlots.getInt(i) == slot) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void gto$toggleSelect(long serverId, int slot) {
+        for (int i = 0, n = this.gto$selectedSlots.size(); i < n; i++) {
+            if (this.gto$selectedContainers.getLong(i) == serverId && this.gto$selectedSlots.getInt(i) == slot) {
+                int last = n - 1;
+                if (i != last) {
+                    this.gto$selectedContainers.set(i, this.gto$selectedContainers.getLong(last));
+                    this.gto$selectedSlots.set(i, this.gto$selectedSlots.getInt(last));
+                }
+                this.gto$selectedContainers.removeLong(last);
+                this.gto$selectedSlots.removeInt(last);
+                return;
+            }
+        }
+        if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT)
+            return;
+        this.gto$selectedContainers.add(serverId);
+        this.gto$selectedSlots.add(slot);
+    }
+
+    private void gto$selectProviderPatterns(PatternContainerRecord record) {
+        long serverId = record.getServerId();
+        var inv = record.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            if (record.primaryOutputs[i] != null && !this.gto$isSelected(serverId, i)) {
+                if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT)
+                    return;
+                this.gto$selectedContainers.add(serverId);
+                this.gto$selectedSlots.add(i);
+            }
+        }
     }
 
     sealed interface Row {
