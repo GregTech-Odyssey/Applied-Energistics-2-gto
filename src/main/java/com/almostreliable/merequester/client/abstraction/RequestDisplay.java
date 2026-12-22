@@ -15,6 +15,8 @@ import net.minecraft.world.item.ItemStack;
 public interface RequestDisplay {
     void addSubWidget(String id, AbstractWidget widget, Map<String, AbstractWidget> subWidgets);
 
+    void clearFocus(AbstractWidget widget);
+
     @Nullable
     Request getTargetRequest(int listIndex);
 
