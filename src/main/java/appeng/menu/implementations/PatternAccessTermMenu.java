@@ -154,8 +154,10 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         try {
             inventory.setItemDirect(slot, stack);
         } catch (RuntimeException failure) {
-            AELog.warn("Failed to restore slot %d in container %s with stack %s", slot, container, stack);
-            AELog.warn(failure);
+            if (!ItemStack.matches(inventory.getStackInSlot(slot), stack)) {
+                AELog.warn("Failed to restore slot %d in container %s with stack %s", slot, container, stack);
+                AELog.warn(failure);
+            }
         }
     }
 
@@ -283,16 +285,28 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                     throw new IllegalStateException("Pattern source changed during move");
                 }
                 clearedSources++;
-                if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
-                    throw new IllegalStateException("Pattern extraction failed");
+                try {
+                    if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
+                        throw new IllegalStateException("Pattern extraction failed");
+                    }
+                } catch (RuntimeException failure) {
+                    if (ItemStack.matches(source.getStackInSlot(slot), stack))
+                        clearedSources--;
+                    throw failure;
                 }
                 int dstSlot = reservedTargetSlots.getInt(i);
                 if (!targetInv.getStackInSlot(dstSlot).isEmpty()) {
                     throw new IllegalStateException("Pattern destination changed during move");
                 }
                 writtenTargets++;
-                if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
-                    throw new IllegalStateException("Pattern insertion failed");
+                try {
+                    if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
+                        throw new IllegalStateException("Pattern insertion failed");
+                    }
+                } catch (RuntimeException failure) {
+                    if (targetInv.getStackInSlot(dstSlot).isEmpty())
+                        writtenTargets--;
+                    throw failure;
                 }
             }
         } catch (RuntimeException t) {

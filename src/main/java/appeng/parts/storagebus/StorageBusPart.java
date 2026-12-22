@@ -50,6 +50,7 @@ import appeng.api.parts.IPartCollisionHelper;
 import appeng.api.parts.IPartItem;
 import appeng.api.parts.IPartModel;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.stacks.KeyVisitor;
 import appeng.api.storage.ExternalStorageLookup;
@@ -353,7 +354,8 @@ public class StorageBusPart extends UpgradeablePart
         var wasNetworkLink = this.handler.getDelegate() instanceof NetworkStorage;
 
         if (foundMonitor != null) {
-            if (getMainNode().getGrid().getStorageService().getInventory() == foundMonitor) {
+            var grid = getMainNode().getGrid();
+            if (grid != null && grid.getStorageService().getInventory() == foundMonitor) {
                 foundMonitor = null;
             }
         }
@@ -531,11 +533,22 @@ public class StorageBusPart extends UpgradeablePart
             var host = this.host;
             if (host != null && part != null) {
                 int epoch = host.storageEpoch();
-                if (epoch != this.epoch) {
+                if (epoch != this.epoch && !part.retargeting) {
                     this.epoch = epoch;
                     part.retarget();
                 }
             }
+        }
+
+        @Override
+        public void syncDelegate() {
+            checkTarget();
+        }
+
+        @Override
+        public boolean supportsKeyType(AEKeyType<?> type) {
+            checkTarget();
+            return super.supportsKeyType(type);
         }
 
         @Override

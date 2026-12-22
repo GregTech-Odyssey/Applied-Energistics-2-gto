@@ -33,6 +33,9 @@ public class DelegatingMEInventory implements MEStorage {
         return delegate;
     }
 
+    public void syncDelegate() {
+    }
+
     @Override
     public boolean isInfinite() {
         return delegate.isInfinite();

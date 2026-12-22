@@ -224,7 +224,29 @@ public final class NetworkStorage implements MEStorage {
             storageByType.clear();
         }
         var mounts = storageByType.get(type.uid);
-        return mounts != null ? mounts : computeTypeMounts(type, version);
+        return mounts != null ? mounts : resolveTypeMounts(type, version);
+    }
+
+    private TypeMounts resolveTypeMounts(AEKeyType<?> type, long version) {
+        var result = computeTypeMounts(type, version);
+        if (typeScanDepth != 0) {
+            return result;
+        }
+        for (int attempt = 0; attempt < 4; attempt++) {
+            var latest = StorageQuery.topologyVersion();
+            if (latest == version) {
+                return result;
+            }
+            version = latest;
+            storageByTypeVersion = version;
+            storageByType.clear();
+            var cached = storageByType.get(type.uid);
+            if (cached != null) {
+                return cached;
+            }
+            result = computeTypeMounts(type, version);
+        }
+        return result;
     }
 
     @Nullable
@@ -241,6 +263,7 @@ public final class NetworkStorage implements MEStorage {
     private static NetworkStorage unwrapNetwork(MEStorage storage) {
         var current = storage;
         while (current instanceof DelegatingMEInventory delegating) {
+            delegating.syncDelegate();
             var delegate = delegating.getDelegate();
             if (delegate == null) {
                 return null;
