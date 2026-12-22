@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -218,7 +217,7 @@ public class NetworkCraftingProviders {
         private static final Comparator<PatternInfo> PRIORITY_DESC = (a, b) -> Integer.compare(b.state.priority,
                 a.state.priority);
 
-        private final Set<PatternInfo> patterns = new HashSet<>();
+        private final Set<PatternInfo> patterns = new OpenCacheHashSet<>();
         private volatile List<IPatternDetails> sortedPatterns = Collections.emptyList();
 
         private synchronized void add(PatternInfo info) {

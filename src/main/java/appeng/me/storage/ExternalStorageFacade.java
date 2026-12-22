@@ -473,9 +473,6 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                     totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
                 }
             }
-            if (mode == Actionable.MODULATE && totalExtracted > 0) {
-                this.indexValid = false;
-            }
             return totalExtracted;
         }
 
