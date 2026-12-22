@@ -45,6 +45,8 @@ import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.security.IActionHost;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeySet;
 import appeng.api.util.IConfigurableObject;
 import appeng.client.gui.me.patternaccess.PatternAccessTermScreen;
 import appeng.core.AELog;
@@ -54,6 +56,7 @@ import appeng.core.sync.packets.PatternAccessTerminalPacket;
 import appeng.crafting.pattern.CraftingPatternItem;
 import appeng.helpers.InventoryAction;
 import appeng.helpers.patternprovider.PatternContainer;
+import appeng.helpers.patternprovider.PatternContainer.BatchInventory;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.guisync.GuiSync;
 import appeng.parts.reporting.PatternAccessTerminalPart;
@@ -152,7 +155,11 @@ public class PatternAccessTermMenu extends AEBaseMenu {
 
     private static void restoreSlot(InternalInventory inventory, int slot, ItemStack stack, Object container) {
         try {
-            inventory.setItemDirect(slot, stack);
+            if (inventory instanceof BatchInventory batch) {
+                batch.stagePattern(slot, stack);
+            } else {
+                inventory.setItemDirect(slot, stack);
+            }
         } catch (RuntimeException failure) {
             if (!ItemStack.matches(inventory.getStackInSlot(slot), stack)) {
                 AELog.warn("Failed to restore slot %d in container %s with stack %s", slot, container, stack);
@@ -188,6 +195,9 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             return;
         }
         var level = getPlayer().level();
+        var outputs = target.server instanceof BatchInventory batch && batch.requiresDistinctOutputs()
+                ? new AEKeySet<AEKey>()
+                : null;
 
         var srcTrackers = new ObjectArrayList<ContainerTracker>();
         var srcSlots = new IntArrayList();
@@ -233,10 +243,20 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                     return;
             }
             var stack = src.server.getStackInSlot(slot);
+            if (!ItemStack.matches(stack, src.client.getStackInSlot(slot))) {
+                var packet = src.createUpdatePacket(true);
+                if (packet != null)
+                    sendPacketToClient(packet);
+                rejectBatchMove();
+                return;
+            }
             if (stack.getCount() != 1 || !PatternDetailsHelper.isEncodedPattern(stack)
-                    || !ItemStack.matches(stack, src.client.getStackInSlot(slot))
-                    || !ItemStack.matches(stack, src.server.extractItem(slot, 1, true))
-                    || PatternDetailsHelper.decodePattern(stack, level, false) == null) {
+                    || !ItemStack.matches(stack, src.server.extractItem(slot, 1, true))) {
+                rejectBatchMove();
+                return;
+            }
+            var pattern = PatternDetailsHelper.decodePattern(stack, level, false);
+            if (pattern == null || outputs != null && !outputs.add(pattern.getPrimaryOutput().what())) {
                 rejectBatchMove();
                 return;
             }
@@ -286,7 +306,9 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 }
                 clearedSources++;
                 try {
-                    if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
+                    if (source instanceof BatchInventory batch) {
+                        batch.stagePattern(slot, ItemStack.EMPTY);
+                    } else if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
                         throw new IllegalStateException("Pattern extraction failed");
                     }
                 } catch (RuntimeException failure) {
@@ -300,7 +322,9 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 }
                 writtenTargets++;
                 try {
-                    if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
+                    if (targetInv instanceof BatchInventory batch) {
+                        batch.stagePattern(dstSlot, stack);
+                    } else if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
                         throw new IllegalStateException("Pattern insertion failed");
                     }
                 } catch (RuntimeException failure) {
@@ -323,6 +347,15 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             return;
         }
 
+        // Machine callbacks may refund inputs or clear pending output and cannot be rolled back.
+        for (int i = 0; i < moveCount; i++) {
+            if (srcTrackers.get(i).server instanceof BatchInventory batch) {
+                batch.commitPattern(srcSlots.getInt(i));
+            }
+            if (targetInv instanceof BatchInventory batch) {
+                batch.commitPattern(reservedTargetSlots.getInt(i));
+            }
+        }
         updatePatterns = true;
         broadcastPatternChange();
     }
@@ -589,7 +622,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
 
     private void sendIncrementalUpdate() {
         for (var inv : this.diList.values()) {
-            var packet = inv.createUpdatePacket();
+            var packet = inv.createUpdatePacket(false);
             if (packet != null) {
                 sendPacketToClient(packet);
             }
@@ -606,7 +639,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         private final InternalInventory client;
         // This is a reference to the real inventory used by this machine
         private final InternalInventory server;
-        private final ItemStack[] seen;
+        private long inventoryRevision;
         // All slots sent in one packet share a revision. Unchanged slots keep their previous revision.
         private int revision;
         private final int[] revisions;
@@ -615,7 +648,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             this.container = container;
             this.server = patterns;
             this.client = new AppEngInternalInventory(this.server.size());
-            this.seen = new ItemStack[this.server.size()];
+            this.inventoryRevision = patterns instanceof BatchInventory batch ? batch.getRevision() : 0;
             this.revisions = new int[this.server.size()];
             this.group = group;
             this.sortBy = container.getTerminalSortOrder();
@@ -626,7 +659,6 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             var slots = new Int2ObjectArrayMap<ItemStack>(server.size());
             for (int i = 0; i < server.size(); i++) {
                 var stack = server.getStackInSlot(i);
-                seen[i] = stack;
                 if (!stack.isEmpty()) {
                     slots.put(i, stack);
                     revisions[i] = revision;
@@ -643,7 +675,13 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         }
 
         @Nullable
-        public PatternAccessTerminalPacket createUpdatePacket() {
+        public PatternAccessTerminalPacket createUpdatePacket(boolean forceCheck) {
+            if (server instanceof BatchInventory batch) {
+                long current = batch.getRevision();
+                if (!forceCheck && current == inventoryRevision)
+                    return null;
+                inventoryRevision = current;
+            }
             var changedSlots = detectChangedSlots();
             if (changedSlots == null) {
                 return null;
@@ -654,7 +692,6 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             for (int i = 0; i < changedSlots.size(); i++) {
                 var slot = changedSlots.getInt(i);
                 var stack = server.getStackInSlot(slot);
-                seen[slot] = stack;
                 revisions[slot] = revision;
                 client.setItemDirect(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
                 slots.put(slot, stack);
@@ -668,20 +705,15 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         @Nullable
         private IntList detectChangedSlots() {
             IntList changedSlots = null;
-            int size = Math.min(server.size(), seen.length);
+            int size = Math.min(server.size(), revisions.length);
             for (int x = 0; x < size; x++) {
                 var stack = server.getStackInSlot(x);
                 var known = client.getStackInSlot(x);
-                if (stack == seen[x] && stack.getCount() == known.getCount()) {
-                    continue;
-                }
                 if (isDifferent(stack, known)) {
                     if (changedSlots == null) {
                         changedSlots = new IntArrayList();
                     }
                     changedSlots.add(x);
-                } else {
-                    seen[x] = stack;
                 }
             }
             return changedSlots;

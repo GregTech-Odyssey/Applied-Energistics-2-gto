@@ -346,18 +346,30 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         return sparseToCompressed[sparse];
     }
 
+    private boolean matchesFastGrid(KeyCounter[] table, AEItemKey[] fastKeys) {
+        if (table.length != inputs.length) {
+            return false;
+        }
+        for (int i = 0; i < inputs.length; ++i) {
+            var input = inputs[i];
+            var list = table[i];
+            if (list.size() != 1 || list.get(fastKeys[input.slot]) != input.multiplier) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Override
     public void fillCraftingGrid(KeyCounter[] table, CraftingGridAccessor gridAccessor) {
         var fastKeys = this.fastGridKeys;
-        if (fastKeys != null) {
+        // Check all compressed inputs before consuming any so the fallback sees the original table.
+        if (fastKeys != null && matchesFastGrid(table, fastKeys)) {
             for (int sparseIndex = 0; sparseIndex < CRAFTING_GRID_SLOTS; ++sparseIndex) {
                 var itemKey = fastKeys[sparseIndex];
                 if (itemKey != null) {
-                    var list = table[sparseToCompressed[sparseIndex]];
-                    if (list.get(itemKey) > 0) {
-                        gridAccessor.set(sparseIndex, itemKey.toStack());
-                        list.remove(itemKey, 1);
-                    }
+                    gridAccessor.set(sparseIndex, itemKey.toStack());
+                    table[sparseToCompressed[sparseIndex]].remove(itemKey, 1);
                 }
             }
             return;

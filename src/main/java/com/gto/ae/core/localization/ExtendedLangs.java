@@ -204,6 +204,7 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
             "Batch moves require slot revisions. Update AE2 on the server and reopen the terminal."),
     PatternBatchMoveRejected("样板已变化或版本不兼容，请重新选择并确认双方 AE2 版本一致",
             "Patterns changed or versions differ. Reselect patterns and check that both sides use the same AE2 version."),
+    PatternBatchMoveLimit("一次最多选择 %s 张样板", "Select up to %s patterns at a time."),
     PatternBatchMoveDesc("左键选样板（Shift 全选该供应器），点击目标供应器空槽批量移动",
             "Left-click patterns to select (Shift-click selects provider), click an empty target slot to move"),;
 

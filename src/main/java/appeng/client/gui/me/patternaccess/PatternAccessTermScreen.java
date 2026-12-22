@@ -888,19 +888,34 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                 return;
             }
         }
-        if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT)
+        if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT) {
+            this.gto$showSelectionLimit();
             return;
+        }
         this.gto$selectedContainers.add(serverId);
         this.gto$selectedSlots.add(slot);
     }
 
+    private void gto$showSelectionLimit() {
+        menu.getPlayer().displayClientMessage(
+                ExtendedLangs.PatternBatchMoveLimit.text(PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT), false);
+    }
+
     private void gto$selectProviderPatterns(PatternContainerRecord record) {
         long serverId = record.getServerId();
-        var inv = record.getInventory();
-        for (int i = 0; i < inv.size(); i++) {
+        int remaining = PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT;
+        for (int i = 0; i < gto$selectedContainers.size(); i++) {
+            if (gto$selectedContainers.getLong(i) != serverId)
+                remaining--;
+        }
+        for (var output : record.primaryOutputs) {
+            if (output != null && --remaining < 0) {
+                this.gto$showSelectionLimit();
+                return;
+            }
+        }
+        for (int i = 0; i < record.primaryOutputs.length; i++) {
             if (record.primaryOutputs[i] != null && !this.gto$isSelected(serverId, i)) {
-                if (this.gto$selectedSlots.size() >= PatternAccessTermMenu.MAX_BATCH_MOVE_COUNT)
-                    return;
                 this.gto$selectedContainers.add(serverId);
                 this.gto$selectedSlots.add(i);
             }

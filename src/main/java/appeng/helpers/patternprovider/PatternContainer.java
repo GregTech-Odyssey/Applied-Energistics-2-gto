@@ -2,6 +2,8 @@ package appeng.helpers.patternprovider;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.world.item.ItemStack;
+
 import appeng.api.implementations.blockentities.PatternContainerGroup;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
@@ -29,6 +31,17 @@ public interface PatternContainer {
      * @return The inventory to store patterns in.
      */
     InternalInventory getTerminalPatternInventory();
+
+    /** Pattern slots with irreversible callbacks stage a batch until every inventory has accepted its changes. */
+    interface BatchInventory extends InternalInventory {
+        boolean requiresDistinctOutputs();
+
+        long getRevision();
+
+        void stagePattern(int slot, ItemStack stack);
+
+        void commitPattern(int slot);
+    }
 
     /**
      * Order for sorting providers in the terminal. Providers are sorted in ascending order.
