@@ -65,7 +65,7 @@ public class NumberField extends ConfirmableTextField {
 
         setBordered(false);
         setVisible(true);
-        setMaxLength(18);
+        setMaxLength(20);
         setLongValue(0);
         setResponder(text -> {
             displayed = -1;

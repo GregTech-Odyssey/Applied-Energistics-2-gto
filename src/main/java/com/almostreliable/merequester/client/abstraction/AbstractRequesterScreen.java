@@ -7,7 +7,6 @@ import java.util.Map;
 import javax.annotation.Nullable;
 import javax.annotation.OverridingMethodsMustInvokeSuper;
 
-import com.almostreliable.merequester.MERequester;
 import com.almostreliable.merequester.Utils;
 import com.almostreliable.merequester.client.RequestSlot;
 import com.almostreliable.merequester.client.widgets.RequestWidget;
@@ -94,6 +93,13 @@ public abstract class AbstractRequesterScreen<M extends AbstractRequesterMenu> e
         addRenderableWidget(widget);
     }
 
+    @Override
+    public void clearFocus(AbstractWidget widget) {
+        if (getFocused() == widget) {
+            setFocused(null);
+        }
+    }
+
     @Nullable
     @Override
     public Request getTargetRequest(int listIndex) {
@@ -136,6 +142,18 @@ public abstract class AbstractRequesterScreen<M extends AbstractRequesterMenu> e
         // 首次同步每台请求器各发一包，整帧只排序一次。
         if (refreshList)
             refreshList();
+
+        menu.slots.removeIf(RequestSlot.class::isInstance);
+        for (int i = 0; i < rowAmount; i++) {
+            var request = getTargetRequest(i);
+            var widget = requestWidgets.get(i);
+            if (request == null) {
+                widget.hide();
+            } else {
+                menu.slots.add(createSlot(i, request));
+                widget.applyRequest(request);
+            }
+        }
     }
 
     @Override
@@ -176,8 +194,6 @@ public abstract class AbstractRequesterScreen<M extends AbstractRequesterMenu> e
 
     @Override
     public void drawFG(GuiGraphics guiGraphics, int pX, int pY, int mX, int mY) {
-        menu.slots.removeIf(RequestSlot.class::isInstance);
-
         int textColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
 
         if (lines.isEmpty()) {
@@ -190,23 +206,12 @@ public abstract class AbstractRequesterScreen<M extends AbstractRequesterMenu> e
                     GUI_PADDING_Y + GUI_HEADER_HEIGHT,
                     textColor,
                     false);
-            requestWidgets.forEach(RequestWidget::hide);
             return;
         }
 
         int scrollLevel = scrollbar.getCurrentScroll();
-
-        for (var i = 0; i < rowAmount; i++) {
-            if (scrollLevel + i >= lines.size()) {
-                requestWidgets.get(i).hide();
-                continue;
-            }
-
-            var lineElement = lines.get(scrollLevel + i);
-            if (lineElement instanceof Request request) {
-                menu.slots.add(createSlot(i, request));
-                requestWidgets.get(i).applyRequest(request);
-            } else if (lineElement instanceof String name) {
+        for (int i = 0; i < rowAmount && scrollLevel + i < lines.size(); i++) {
+            if (lines.get(scrollLevel + i) instanceof String name) {
                 var text = font.plainSubstrByWidth(name, TEXT_MAX_WIDTH, true);
 
                 guiGraphics.drawString(
@@ -216,9 +221,6 @@ public abstract class AbstractRequesterScreen<M extends AbstractRequesterMenu> e
                         GUI_PADDING_Y + GUI_HEADER_HEIGHT + i * ROW_HEIGHT,
                         textColor,
                         false);
-                requestWidgets.get(i).hide();
-            } else {
-                MERequester.LOGGER.debug("Unknown line element: {}", lineElement);
             }
         }
     }

@@ -67,7 +67,8 @@ public class RequesterTerminalScreen<T extends RequesterTerminalMenu> extends Ab
 
     @Override
     public boolean charTyped(char character, int key) {
-        return character == ' ' && searchField.getValue().isEmpty() || super.charTyped(character, key);
+        return character == ' ' && searchField.isFocused() && searchField.getValue().isEmpty()
+                || super.charTyped(character, key);
     }
 
     @Override

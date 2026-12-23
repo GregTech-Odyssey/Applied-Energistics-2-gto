@@ -597,7 +597,7 @@ public class MEStorageScreen<C extends MEStorageMenu>
 
     @Override
     public boolean charTyped(char character, int modifiers) {
-        if (character == ' ' && this.searchField.getValue().isEmpty()) {
+        if (character == ' ' && this.searchField.isFocused() && this.searchField.getValue().isEmpty()) {
             return true;
         }
 

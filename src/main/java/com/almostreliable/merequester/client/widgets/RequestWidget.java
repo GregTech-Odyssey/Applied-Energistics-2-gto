@@ -16,6 +16,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
+import appeng.api.stacks.AEKey;
 import appeng.client.gui.style.ScreenStyle;
 
 @OnlyIn(Dist.CLIENT)
@@ -31,7 +32,12 @@ public class RequestWidget {
     private StateBox stateBox;
     private NumberField amountField;
     private NumberField batchField;
+    private SubmitButton submitButton;
     private StatusDisplay statusDisplay;
+    @Nullable
+    private Request boundRequest;
+    @Nullable
+    private AEKey boundKey;
 
     public RequestWidget(RequestDisplay host, int index, int x, int y, ScreenStyle style) {
         this.host = host;
@@ -61,7 +67,7 @@ public class RequestWidget {
      * widgets are styleless.
      */
     public void postInit() {
-        stateBox = new StateBox(x, y, style, () -> stateBoxChanged(host.getTargetRequest(index)));
+        stateBox = new StateBox(x, y, style, this::stateBoxChanged);
         host.addSubWidget(f("request_state_{}", index), stateBox, subWidgets);
 
         amountField = new NumberField(x + 38, y, "amount", style,
@@ -72,40 +78,64 @@ public class RequestWidget {
                 this::submit);
         host.addSubWidget(f("request_batch_{}", index), batchField, subWidgets);
 
-        var submitButton = new SubmitButton(x + 146, y, style, this::submit);
+        submitButton = new SubmitButton(x + 146, y, style, this::submit);
         host.addSubWidget(f("request_submit_{}", index), submitButton, subWidgets);
 
-        statusDisplay = new StatusDisplay(x + 39, y + 15, () -> isInactive(host.getTargetRequest(index)));
+        statusDisplay = new StatusDisplay(x + 39, y + 15, () -> isInactive(boundRequest));
         host.addSubWidget(f("request_status_{}", index), statusDisplay, subWidgets);
     }
 
     public void hide() {
+        if (!stateBox.visible) {
+            return;
+        }
+        clearRowFocus();
+        boundRequest = null;
+        boundKey = null;
         subWidgets.values().forEach(w -> w.visible = false);
     }
 
     public void applyRequest(Request request) {
-        subWidgets.values().forEach(w -> w.visible = true);
-        stateBox.setSelected(request.getState());
+        var key = request.getKey();
         var status = request.getClientStatus();
-        statusDisplay.setStatus(status);
-        amountField.adjustToType(request.getKey());
-        batchField.adjustToType(request.getKey());
-        if (status.locksRequest()) {
-            amountField.setEditable(false);
-            batchField.setEditable(false);
-        } else {
-            amountField.setEditable(true);
-            batchField.setEditable(true);
+        if (boundRequest != request || boundKey != key) {
+            clearRowFocus();
+            boundRequest = request;
+            boundKey = key;
+            subWidgets.values().forEach(w -> w.visible = true);
+            amountField.adjustToType(key);
+            batchField.adjustToType(key);
         }
-        if (amountField.isFocused() || batchField.isFocused())
+        stateBox.setSelected(request.getState());
+        statusDisplay.setStatus(status);
+        boolean editable = !status.locksRequest();
+        if (submitButton.active != editable) {
+            if (!editable) {
+                clearRowFocus();
+            }
+            amountField.setEditable(editable);
+            batchField.setEditable(editable);
+            submitButton.active = editable;
+        }
+        if (amountField.isFocused() || batchField.isFocused()) {
             return;
+        }
         amountField.setLongValue(request.getAmount());
         batchField.setLongValue(request.getBatch());
     }
 
-    private void stateBoxChanged(@Nullable Request request) {
-        if (request == null)
+    private void clearRowFocus() {
+        host.clearFocus(amountField);
+        host.clearFocus(batchField);
+        host.clearFocus(stateBox);
+        host.clearFocus(submitButton);
+    }
+
+    private void stateBoxChanged() {
+        var request = boundRequest;
+        if (request == null || request != host.getTargetRequest(index) || request.getKey() != boundKey) {
             return;
+        }
         var newState = stateBox.isSelected();
         request.updateState(newState); // prevent jittery animation before server information is received
         var requesterId = ((RequesterReference) request.getRequesterReference()).getRequesterId();
@@ -113,11 +143,13 @@ public class RequestWidget {
     }
 
     private boolean submit() {
-        var request = host.getTargetRequest(index);
+        var request = boundRequest;
         var amount = amountField.getLongValue();
         var batch = batchField.getLongValue();
-        if (request == null || amount.isEmpty() || batch.isEmpty())
+        if (request == null || request != host.getTargetRequest(index) || request.getKey() != boundKey
+                || request.getClientStatus().locksRequest() || amount.isEmpty() || batch.isEmpty()) {
             return false;
+        }
         var requesterId = ((RequesterReference) request.getRequesterReference()).getRequesterId();
         Platform.sendRequestUpdate(requesterId, request.getIndex(), amount.getAsLong(), batch.getAsLong());
         return true;
