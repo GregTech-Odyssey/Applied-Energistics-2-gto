@@ -634,11 +634,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
 
         gto$updateSlots(record, slots, revision);
         this.cachedSearches.clear();
-        if (this.gto$filterDuplicates || this.gto$filterInvalid || !searchField.getValue().isEmpty()) {
-            this.refreshList();
-        }
-        this.cachedSearches.clear();
-        if (!this.searchField.getValue().isEmpty()) {
+        if (this.gto$filterDuplicates || this.gto$filterInvalid || !this.searchField.getValue().isEmpty()) {
             this.refreshPending = true;
         }
     }

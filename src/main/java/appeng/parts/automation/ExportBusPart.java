@@ -189,7 +189,9 @@ public class ExportBusPart extends IOBusPart implements ICraftingRequester {
         var grid = getMainNode().getGrid();
         if (grid != null && getMainNode().isActive()) {
             var pushed = getExportStrategy().push(what, amount, mode);
-            throughputCounter.remove(what, pushed);
+            if (mode == Actionable.MODULATE) {
+                throughputCounter.remove(what, pushed);
+            }
             return pushed;
         }
 

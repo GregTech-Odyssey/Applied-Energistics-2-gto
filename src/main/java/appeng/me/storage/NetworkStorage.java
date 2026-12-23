@@ -20,6 +20,7 @@ package appeng.me.storage;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.ObjLongConsumer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -28,6 +29,7 @@ import net.minecraft.network.chat.Component;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
@@ -38,6 +40,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.*;
 import appeng.api.storage.MEStorage;
 import appeng.core.localization.GuiText;
+import appeng.me.service.helpers.CraftingServiceStorage;
 
 /**
  * Manages all available {@link MEStorage} on the network.
@@ -47,6 +50,12 @@ public final class NetworkStorage implements MEStorage {
     // This flag prevents both concurrent modifications of the mounted storage while
     // they're being iterated, and recursive extract/insert/list operations.
     private boolean mountsInUse;
+    private boolean acceptingReceipts;
+    private long pendingOutputs;
+    private long reservedByParent;
+    private long claimedByCpus;
+    private final ObjectArrayList<ObjLongConsumer<AEKey>> craftingReceipts = new ObjectArrayList<>(0);
+    private final LongArrayList pendingAmounts = new LongArrayList(0);
     private boolean getInUse;
     private boolean scanningType;
     private static int typeScanDepth;
@@ -446,6 +455,21 @@ public final class NetworkStorage implements MEStorage {
         return rootResult;
     }
 
+    /**
+     * During a crafting mount's insert, reserve credit for outputs that still need to reach storage. The CPU must only
+     * count the part accepted by later mounts, in reservation order.
+     */
+    public void confirmCraftingOnStorage(long amount, ObjLongConsumer<AEKey> receipt, Actionable mode) {
+        if (!acceptingReceipts) {
+            return;
+        }
+        pendingOutputs += amount;
+        if (mode == Actionable.MODULATE) {
+            craftingReceipts.add(receipt);
+            pendingAmounts.add(amount);
+        }
+    }
+
     @Override
     public long insert(AEKey what, long amount, Actionable type, IActionSource src) {
         if (what == null || mountsInUse) {
@@ -454,6 +478,7 @@ public final class NetworkStorage implements MEStorage {
         var storages = getTypeMounts(what.getType()).storages;
         var size = storages.length;
         var remaining = amount;
+        long reserved = reservedByParent;
         this.mountsInUse = true;
         try {
             for (var i = 0; i < size && remaining > 0; i++) {
@@ -461,9 +486,56 @@ public final class NetworkStorage implements MEStorage {
                 if (isQueuedForRemoval(inv)) {
                     continue;
                 }
-                remaining -= inv.insert(what, remaining, type, src);
+                if (inv instanceof CraftingServiceStorage) {
+                    if (remaining > reserved) {
+                        acceptingReceipts = true;
+                        remaining -= inv.insert(what, remaining - reserved, type, src);
+                        acceptingReceipts = false;
+                        reserved += pendingOutputs;
+                    }
+                    continue;
+                }
+                if (reserved == 0) {
+                    remaining -= inv.insert(what, remaining, type, src);
+                    continue;
+                }
+                // A storage bus forwards the same stack. The child may only allocate the unreserved part to its CPUs.
+                var child = networkLinks.contains(inv) ? unwrapNetwork(inv) : null;
+                long accepted;
+                if (child != null && !child.mountsInUse) {
+                    child.reservedByParent = reserved;
+                    try {
+                        accepted = inv.insert(what, remaining, type, src);
+                        reserved -= Math.min(reserved, accepted - child.claimedByCpus);
+                    } finally {
+                        child.reservedByParent = 0;
+                        child.claimedByCpus = 0;
+                    }
+                } else {
+                    accepted = inv.insert(what, remaining, type, src);
+                    reserved -= Math.min(reserved, accepted);
+                }
+                remaining -= accepted;
+            }
+            if (reservedByParent > 0) {
+                long stillOwed = Math.max(0, reserved - pendingOutputs);
+                claimedByCpus = amount - remaining - (reservedByParent - stillOwed);
+            }
+            if (!craftingReceipts.isEmpty()) {
+                long stored = pendingOutputs - reserved;
+                for (int i = 0; stored > 0 && i < craftingReceipts.size(); i++) {
+                    long credited = Math.min(stored, pendingAmounts.getLong(i));
+                    craftingReceipts.get(i).accept(what, credited);
+                    stored -= credited;
+                }
             }
         } finally {
+            acceptingReceipts = false;
+            pendingOutputs = 0;
+            if (!craftingReceipts.isEmpty()) {
+                craftingReceipts.clear();
+                pendingAmounts.clear();
+            }
             this.mountsInUse = false;
             flushQueuedOperations();
         }
