@@ -156,10 +156,13 @@ public class CompositeStorage implements KeyTypedStorage, ITickingMonitor {
 
     @Override
     public boolean isInfinite() {
-        if (items != null && items.isInfinite()) return true;
-        if (fluids != null && fluids.isInfinite()) return true;
+        if (items != null && items.isInfinite())
+            return true;
+        if (fluids != null && fluids.isInfinite())
+            return true;
         for (var other : others) {
-            if (other != null && other.isInfinite()) return true;
+            if (other != null && other.isInfinite())
+                return true;
         }
         return false;
     }
