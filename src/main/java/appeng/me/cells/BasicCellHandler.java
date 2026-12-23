@@ -87,7 +87,10 @@ public class BasicCellHandler implements ICellHandler {
             var upgrades = handler.getUpgradesInventory();
             upgradeStacks.ensureCapacity(upgrades.size());
             for (int slot = 0; slot < upgrades.size(); slot++) {
-                upgradeStacks.add(upgrades.getStackInSlot(slot));
+                var upgrade = upgrades.getStackInSlot(slot);
+                if (!upgrade.isEmpty()) {
+                    upgradeStacks.add(upgrade);
+                }
             }
         }
 

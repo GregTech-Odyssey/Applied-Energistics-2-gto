@@ -91,6 +91,9 @@ public class AETextField extends EditBox implements IResizableWidget, ITooltip, 
     // the background we render.
     @Override
     public boolean isMouseOver(double mouseX, double mouseY) {
+        if (!isVisible() || !isActive()) {
+            return false;
+        }
         var bounds = getVisualBounds();
         return mouseX >= bounds.left && mouseX < bounds.right
                 && mouseY >= bounds.top && mouseY < bounds.bottom;

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.almostreliable.merequester.client.RequestSlot;
+import com.almostreliable.merequester.client.widgets.NumberField;
 import com.almostreliable.merequester.platform.Platform;
 import com.google.common.primitives.Ints;
 
@@ -37,22 +38,22 @@ public final class DropTargets {
         }
 
         for (var widget : aeScreen.getWidgets().getWidgets().values()) {
-            if (widget instanceof AETextField search) {
-                var area = new Rect2i(search.getX(), search.getY(),
-                        search.getWidth(), search.getHeight());
-                targets.add(new SearchBarDropTarget(area, search));
-            }
+            addSearchBarDropTarget(targets, widget);
         }
         for (var widget : aeScreen.getWidgets().getCompositeWidgets().values()) {
-            if (widget instanceof ICompositeWidget.WrappedCompositeWidget(AbstractWidget c)
-                    && c instanceof AETextField search) {
-                var area = new Rect2i(search.getX(), search.getY(),
-                        search.getWidth(), search.getHeight());
-                targets.add(new SearchBarDropTarget(area, search));
+            if (widget instanceof ICompositeWidget.WrappedCompositeWidget(AbstractWidget c)) {
+                addSearchBarDropTarget(targets, c);
             }
         }
 
         return targets;
+    }
+
+    private static void addSearchBarDropTarget(List<DropTarget> targets, AbstractWidget widget) {
+        if (widget instanceof AETextField search && !(search instanceof NumberField)
+                && search.isVisible() && search.isActive() && search.isEditable()) {
+            targets.add(new SearchBarDropTarget(search.getTooltipArea(), search));
+        }
     }
 
     private record FakeSlotDropTarget(Rect2i area, IDraggableSlot slot) implements DropTarget {

@@ -161,6 +161,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     private final LongArrayList gto$selectedContainers = new LongArrayList();
     private final IntArrayList gto$selectedSlots = new IntArrayList();
 
+    private boolean refreshPending;
     private int visibleRows = 0;
 
     private final ServerSettingToggleButton<ShowPatternProviders> showPatternProviders;
@@ -236,8 +237,8 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
 
     @Override
     public void init() {
-        this.visibleRows = config.getTerminalStyle().getRows(
-                (this.height - GUI_HEADER_HEIGHT - GUI_FOOTER_HEIGHT - GUI_TOP_AND_BOTTOM_PADDING) / ROW_HEIGHT);
+        this.visibleRows = Math.max(2, config.getTerminalStyle().getRows(
+                (this.height - GUI_HEADER_HEIGHT - GUI_FOOTER_HEIGHT - GUI_TOP_AND_BOTTOM_PADDING) / ROW_HEIGHT));
         // Render inventory in correct place.
         this.imageHeight = GUI_HEADER_HEIGHT + GUI_FOOTER_HEIGHT + this.visibleRows * ROW_HEIGHT;
 
@@ -636,11 +637,18 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         if (this.gto$filterDuplicates || this.gto$filterInvalid || !searchField.getValue().isEmpty()) {
             this.refreshList();
         }
+        this.cachedSearches.clear();
+        if (!this.searchField.getValue().isEmpty()) {
+            this.refreshPending = true;
+        }
     }
 
     @Override
     public void updateBeforeRender() {
         super.updateBeforeRender();
+        if (this.refreshPending) {
+            this.refreshList();
+        }
         this.showPatternProviders.set(menu.getShownProviders());
         this.gtolib$showMolecularAssembler.set(menu.gtolib$showMolecularAssembler);
         this.gto$duplicateFilterButton.setState(this.gto$filterDuplicates);
@@ -654,6 +662,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
      * Respects a search term if present (ignores case) and adding only matching patterns.
      */
     private void refreshList() {
+        this.refreshPending = false;
         this.byGroup.clear();
 
         final String searchFilterLowerCase = this.searchField.getValue().toLowerCase();
