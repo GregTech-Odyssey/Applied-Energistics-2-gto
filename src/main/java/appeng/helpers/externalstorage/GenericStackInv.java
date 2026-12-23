@@ -184,7 +184,7 @@ public class GenericStackInv implements GenericInternalInventory {
 
     @Override
     public long insert(int slot, AEKey what, long amount, Actionable mode) {
-        if (!canInsert() || !isAllowed(what)) {
+        if (!canInsert() || !isAllowed(what) || isSlotUnresolved(slot)) {
             return 0;
         }
 
@@ -476,7 +476,7 @@ public class GenericStackInv implements GenericInternalInventory {
                 var key = getKey(i);
                 if (key == what) {
                     return 0;
-                } else if (key == null && freeSlot == -1) {
+                } else if (key == null && freeSlot == -1 && !isSlotUnresolved(i)) {
                     freeSlot = i;
                 }
             }

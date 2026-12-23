@@ -28,7 +28,7 @@ public final class SetKeyTypeSelectionPacket extends BasePacket {
     @Override
     public void serverPacketData(ServerPlayer player) {
         if (player.containerMenu instanceof IKeyTypeSelectionHost host && host.canConfigureKeyTypeSelection()) {
-            host.setKeyTypeSelection(selection);
+            host.setKeyTypeSelection(selection.withUnresolvedFrom(host.getKeyTypeSelection()));
         }
     }
 }

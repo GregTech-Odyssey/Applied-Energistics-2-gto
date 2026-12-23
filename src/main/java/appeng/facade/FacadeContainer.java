@@ -25,9 +25,11 @@ import org.apache.commons.lang3.StringUtils;
 
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 
 import appeng.api.implementations.items.IFacadeItem;
 import appeng.api.parts.IFacadeContainer;
@@ -115,7 +117,8 @@ public class FacadeContainer implements IFacadeContainer {
 
     @Override
     public boolean readFromStream(FriendlyByteBuf out) {
-        final int facadeSides = out.readByte();
+        final int facadeSides = out.readUnsignedByte();
+        final int stateSides = (facadeSides & 0x40) != 0 ? out.readUnsignedByte() : 0;
 
         boolean changed = false;
 
@@ -126,9 +129,20 @@ public class FacadeContainer implements IFacadeContainer {
 
                 final FacadeItem ifa = AEItems.FACADE.asItem();
                 final ItemStack facade = ifa.createFromID(id);
-                if (facade != null) {
-                    changed = changed || this.storage.getFacade(side) == null;
+                if ((stateSides & ix) != 0) {
+                    var state = Block.stateById(out.readVarInt());
+                    if (!facade.isEmpty() && state.getBlock() == Block.byItem(Item.byId(id))) {
+                        var props = NbtUtils.writeBlockState(state).getCompound("Properties");
+                        facade.getOrCreateTag().put(FacadeItem.NBT_STATE_PROPS, props);
+                    }
+                }
+                var previous = this.storage.getFacade(side);
+                if (facade.isEmpty()) {
+                    changed |= previous != null;
+                    this.storage.removeFacade(side);
+                } else if (previous == null || !ItemStack.isSameItemSameTags(previous.getItemStack(), facade)) {
                     this.storage.setFacade(side, ifa.createPartFromItemStack(facade, side));
+                    changed = true;
                 }
             } else {
                 changed = changed || this.storage.getFacade(side) != null;
@@ -142,18 +156,30 @@ public class FacadeContainer implements IFacadeContainer {
     @Override
     public void writeToStream(FriendlyByteBuf out) {
         int facadeSides = 0;
+        int stateSides = 0;
         for (var side : Direction.values()) {
-            if (this.getFacade(side) != null) {
+            var part = this.getFacade(side);
+            if (part != null) {
                 facadeSides |= 1 << side.ordinal();
+                if (part.getItemStack().getTagElement(FacadeItem.NBT_STATE_PROPS) != null) {
+                    stateSides |= 1 << side.ordinal();
+                }
             }
         }
-        out.writeByte((byte) facadeSides);
+        // Six side bits leave bit 6 free to signal an optional block-state mask.
+        out.writeByte(stateSides == 0 ? facadeSides : facadeSides | 0x40);
+        if (stateSides != 0) {
+            out.writeByte(stateSides);
+        }
 
         for (var side : Direction.values()) {
             final IFacadePart part = this.getFacade(side);
             if (part != null) {
                 final int itemID = Item.getId(part.getItem());
                 out.writeVarInt(itemID);
+                if ((stateSides & (1 << side.ordinal())) != 0) {
+                    out.writeVarInt(Block.getId(part.getBlockState()));
+                }
             }
         }
     }

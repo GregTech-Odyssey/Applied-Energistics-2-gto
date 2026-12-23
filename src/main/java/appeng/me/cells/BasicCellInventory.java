@@ -95,21 +95,14 @@ public final class BasicCellInventory implements StorageCell {
         this.keyType = cellType.getKeyType();
 
         // Updates the partition list and mode based on installed upgrades and the configured filter.
-        var builder = IPartitionList.builder();
-
         var upgrades = getUpgradesInventory();
         var config = getConfigInventory();
 
         boolean hasInverter = upgrades.isInstalled(AEItems.INVERTER_CARD);
         boolean isFuzzy = upgrades.isInstalled(AEItems.FUZZY_CARD);
-        if (isFuzzy) {
-            builder.fuzzyMode(getFuzzyMode());
-        }
-
-        builder.addAll(config.keySet());
 
         partitionListMode = (hasInverter ? IncludeExclude.BLACKLIST : IncludeExclude.WHITELIST);
-        partitionList = builder.build();
+        partitionList = config.createPartitionList(config.size(), isFuzzy ? getFuzzyMode() : null);
 
         // Check for equal distribution card.
         if (upgrades.isInstalled(AEItems.EQUAL_DISTRIBUTION_CARD)) {

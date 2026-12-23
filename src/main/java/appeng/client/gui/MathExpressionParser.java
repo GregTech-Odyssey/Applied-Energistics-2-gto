@@ -12,7 +12,7 @@ import java.util.Optional;
 public class MathExpressionParser {
     private static final BigDecimal THIRTY = BigDecimal.valueOf(30);
     private static final BigDecimal ONE_BILLION = BigDecimal.valueOf(1e9);
-    private static final int MAX_SHIFT = 64;
+    private static final BigDecimal MAX_SHIFT = BigDecimal.valueOf(64);
     private static final BigDecimal THOUSAND = BigDecimal.valueOf(1_000L);
     private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000L);
     private static final BigDecimal BILLION = BigDecimal.valueOf(1_000_000_000L);
@@ -177,10 +177,10 @@ public class MathExpressionParser {
                         if (right.scale() > 0 || right.compareTo(BigDecimal.ZERO) < 0) {
                             return Optional.empty();
                         }
-                        int shift = right.intValueExact();
-                        if (shift > MAX_SHIFT) {
+                        if (right.compareTo(MAX_SHIFT) > 0) {
                             return Optional.empty();
                         }
+                        int shift = right.intValueExact();
                         var base = left.toBigInteger();
                         number.push(new BigDecimal(currentOperator == '<'
                                 ? base.shiftLeft(shift)

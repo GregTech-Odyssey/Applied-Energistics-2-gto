@@ -143,6 +143,14 @@ public final class KeyTypeSelection implements PacketWritable {
         return with(type, !includes(type));
     }
 
+    // Only the server knows the missing types. Explicit all/none selections replace the entire filter.
+    public KeyTypeSelection withUnresolvedFrom(KeyTypeSelection previous) {
+        if (isAll() || isEmpty() || previous.unresolvedIds == null) {
+            return this;
+        }
+        return new KeyTypeSelection(enabled, previous.unresolvedIds);
+    }
+
     public TypeFilter toTypeFilter() {
         if (enabled == null) {
             return TypeFilter.ALL;

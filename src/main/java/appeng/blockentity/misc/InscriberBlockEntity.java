@@ -154,7 +154,6 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         this.configManager = new ConfigManager(this::onConfigChanged);
         this.configManager.registerSetting(Settings.INSCRIBER_SEPARATE_SIDES, YesNo.NO);
         this.configManager.registerSetting(Settings.AUTO_EXPORT, YesNo.NO);
-        this.configManager.registerSetting(Settings.INSCRIBER_BUFFER_SIZE, YesNo.YES);
         this.configManager.registerSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.MAX);
 
         var automationFilter = new AutomationFilter();
@@ -186,10 +185,8 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         this.upgrades.readFromNBT(data, "upgrades");
         this.configManager.readFromNBT(data);
         if (!data.contains(Settings.INSCRIBER_INPUT_CAPACITY.getName())
-                && data.contains(Settings.INSCRIBER_BUFFER_SIZE.getName())) {
-            this.configManager.putSetting(Settings.INSCRIBER_INPUT_CAPACITY,
-                    InscriberInputCapacity.fromLegacyYesNo(
-                            this.configManager.getSetting(Settings.INSCRIBER_BUFFER_SIZE)));
+                && YesNo.NO.name().equals(data.getString(Settings.INSCRIBER_BUFFER_SIZE.getName()))) {
+            this.configManager.putSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.FOUR);
         }
         applyInputCapacity(this.configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY));
 
@@ -505,15 +502,7 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
             markForUpdate();
         }
 
-        if (setting == Settings.INSCRIBER_BUFFER_SIZE) {
-            var capacity = InscriberInputCapacity.fromLegacyYesNo(
-                    configManager.getSetting(Settings.INSCRIBER_BUFFER_SIZE));
-            applyInputCapacity(capacity);
-            if (configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY) != capacity) {
-                configManager.putSetting(Settings.INSCRIBER_INPUT_CAPACITY, capacity);
-                return;
-            }
-        } else if (setting == Settings.INSCRIBER_INPUT_CAPACITY) {
+        if (setting == Settings.INSCRIBER_INPUT_CAPACITY) {
             applyInputCapacity(configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY));
         }
 
