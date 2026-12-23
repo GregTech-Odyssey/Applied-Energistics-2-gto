@@ -30,6 +30,7 @@ import appeng.core.sync.packets.*;
 import com.gto.ae.core.sync.packets.ConfigButtonDirectPacket;
 import com.gto.ae.core.sync.packets.FacilityClearPacket;
 import com.gto.ae.core.sync.packets.FacilityManagementPacket;
+import com.gto.ae.core.sync.packets.SetKeyTypeSelectionPacket;
 
 public class BasePacketHandler {
     private static final Map<Class<? extends BasePacket>, PacketTypes> REVERSE_LOOKUP = new Reference2ReferenceOpenHashMap<>();
@@ -95,7 +96,9 @@ public class BasePacketHandler {
 
         CONFIG_BUTTON_DIRECT(ConfigButtonDirectPacket.class, ConfigButtonDirectPacket::new),
 
-        SPATIAL_BLOCK_ENTITY(SpatialBlockEntityPacket.class, SpatialBlockEntityPacket::new);
+        SPATIAL_BLOCK_ENTITY(SpatialBlockEntityPacket.class, SpatialBlockEntityPacket::new),
+
+        SET_KEY_TYPE_SELECTION(SetKeyTypeSelectionPacket.class, SetKeyTypeSelectionPacket::new);
 
         private final Function<FriendlyByteBuf, BasePacket> factory;
 

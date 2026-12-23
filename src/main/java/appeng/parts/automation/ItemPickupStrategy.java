@@ -33,6 +33,7 @@ import appeng.api.config.Actionable;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.networking.energy.IEnergySource;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKeyLongMap;
 import appeng.core.AppEng;
 import appeng.core.sync.packets.BlockTransitionEffectPacket;
 import appeng.core.sync.packets.ItemTransitionEffectPacket;
@@ -276,21 +277,38 @@ public class ItemPickupStrategy implements PickupStrategy {
     }
 
     /**
-     * Checks if the network can store the possible drops.
+     * Checks if the network can store all of the possible drops.
      * <p>
-     * It also sets isAccepting to false, if the item can not be stored.
+     * It also sets isAccepting to false, if the drops cannot be fully stored.
      *
-     * @param itemStacks an array of {@link ItemStack} to test
-     * @return true, if the network can store at least a single item of all drops or no drops are reported
+     * @param itemStacks list of {@link ItemStack} drops to test
+     * @return true, if the network can store the full amount of every drop or no drops are reported
      */
     private boolean canStoreItemStacks(PickupSink sink, List<ItemStack> itemStacks) {
-        var canStore = itemStacks.isEmpty();
-
-        for (var itemStack : itemStacks) {
-            var itemToTest = AEItemKey.of(itemStack);
-            var inserted = sink.insert(itemToTest, itemStack.getCount(), Actionable.SIMULATE);
-            if (inserted > 0) {
-                canStore = true;
+        boolean canStore;
+        int size = itemStacks.size();
+        if (size == 0) {
+            canStore = true;
+        } else if (size == 1) {
+            var stack = itemStacks.get(0);
+            var key = AEItemKey.of(stack);
+            canStore = key != null && sink.insert(key, stack.getCount(), Actionable.SIMULATE) >= stack.getCount();
+        } else {
+            var totals = new AEKeyLongMap<AEItemKey>(size);
+            canStore = true;
+            for (var itemStack : itemStacks) {
+                var key = AEItemKey.of(itemStack);
+                if (key == null) {
+                    continue;
+                }
+                totals.addTo(key, itemStack.getCount());
+            }
+            for (var entry : totals) {
+                long required = entry.getLongValue();
+                if (sink.insert(entry.getKey(), required, Actionable.SIMULATE) < required) {
+                    canStore = false;
+                    break;
+                }
             }
         }
 

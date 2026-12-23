@@ -68,7 +68,11 @@ public class NetworkStatusScreen extends AEBaseScreen<NetworkStatusMenu> {
     protected void updateBeforeRender() {
         super.updateBeforeRender();
 
-        setTextContent("dialog_title", GuiText.NetworkDetails.text(status.getChannelsUsed()));
+        Component title = GuiText.NetworkDetails.text(status.getChannelsUsed());
+        if (status.getGridSerial() >= 0) {
+            title = title.copy().append(" #" + status.getGridSerial());
+        }
+        setTextContent("dialog_title", title);
         setTextContent("stored_power", GuiText.StoredPower.text(Platform.formatPower(status.getStoredPower(), false)));
         setTextContent("max_power", GuiText.MaxPower.text(Platform.formatPower(status.getMaxStoredPower(), false)));
         setTextContent("power_input_rate",

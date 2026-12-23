@@ -67,4 +67,11 @@ public interface ICraftingCPU {
      * @return The mode used to select this CPU for crafting jobs when the CPU should be auto-selected.
      */
     CpuSelectionMode getSelectionMode();
+
+    /**
+     * @return true if the CPU's active job is currently paused.
+     */
+    default boolean isPaused() {
+        return false;
+    }
 }

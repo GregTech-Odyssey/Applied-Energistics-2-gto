@@ -362,6 +362,14 @@ public final class AEConfig {
         return this.useLargeFonts;
     }
 
+    public boolean isDarkMode() {
+        return CLIENT.darkMode.get();
+    }
+
+    public void setDarkMode(boolean enabled) {
+        CLIENT.darkMode.set(enabled);
+    }
+
     public boolean isUseColoredCraftingStatus() {
         return this.useColoredCraftingStatus;
     }
@@ -575,6 +583,7 @@ public final class AEConfig {
         // Misc
         public final BooleanOption enableEffects;
         public final BooleanOption useLargeFonts;
+        public final BooleanOption darkMode;
         public final BooleanOption useColoredCraftingStatus;
         public final BooleanOption disableColoredCableRecipesInJEI;
         public final BooleanOption enableFacadesInJEI;
@@ -618,6 +627,8 @@ public final class AEConfig {
                     "Expose the full network inventory to EMI, which might cause performance problems.");
             this.enableEffects = client.addBoolean("enableEffects", true);
             this.useLargeFonts = client.addBoolean("useTerminalUseLargeFont", false);
+            this.darkMode = client.addBoolean("darkMode", false,
+                    "Use dark mode palette for supported AE2 UI elements");
             this.useColoredCraftingStatus = client.addBoolean("useColoredCraftingStatus", true);
             this.selectedPowerUnit = client.addEnum("PowerUnit", PowerUnits.AE, "Power unit shown in AE UIs");
             this.debugGuiOverlays = client.addBoolean("showDebugGuiOverlays", false, "Show debugging GUI overlays");

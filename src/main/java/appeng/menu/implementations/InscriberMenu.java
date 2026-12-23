@@ -23,6 +23,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
+import appeng.api.config.InscriberInputCapacity;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.util.IConfigManager;
@@ -64,6 +65,8 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
     public YesNo autoExport = YesNo.NO;
     @GuiSync(9)
     public YesNo bufferSize = YesNo.YES;
+    @GuiSync(10)
+    public InscriberInputCapacity inputCapacity = InscriberInputCapacity.MAX;
 
     public InscriberMenu(int id, Inventory ip, InscriberBlockEntity host) {
         super(TYPE, id, ip, host);
@@ -101,6 +104,7 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
         this.separateSides = getHost().getConfigManager().getSetting(Settings.INSCRIBER_SEPARATE_SIDES);
         this.autoExport = getHost().getConfigManager().getSetting(Settings.AUTO_EXPORT);
         this.bufferSize = getHost().getConfigManager().getSetting(Settings.INSCRIBER_BUFFER_SIZE);
+        this.inputCapacity = getHost().getConfigManager().getSetting(Settings.INSCRIBER_INPUT_CAPACITY);
     }
 
     @Override
@@ -165,5 +169,9 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
 
     public YesNo getBufferSize() {
         return bufferSize;
+    }
+
+    public InscriberInputCapacity getInputCapacity() {
+        return inputCapacity;
     }
 }

@@ -18,23 +18,78 @@
 
 package appeng.parts.automation;
 
+import org.jetbrains.annotations.Nullable;
+
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 
 import appeng.api.behaviors.StackImportStrategy;
+import appeng.api.config.IKeyTypeSelectionHost;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.networking.IGrid;
 import appeng.api.parts.IPartCollisionHelper;
 import appeng.api.parts.IPartItem;
 import appeng.api.parts.IPartModel;
+import appeng.api.stacks.AEKeyType;
 import appeng.core.definitions.AEItems;
 import appeng.core.settings.TickRates;
 import appeng.menu.implementations.IOBusMenu;
+import appeng.util.SettingsFrom;
 
-public class ImportBusPart extends IOBusPart {
+public class ImportBusPart extends IOBusPart implements IKeyTypeSelectionHost {
     private StackImportStrategy importStrategy;
+    private KeyTypeSelection keyTypeSelection = KeyTypeSelection.ALL;
 
     public ImportBusPart(IPartItem<?> partItem) {
         super(TickRates.ImportBus, StackWorldBehaviors.hasImportStrategyFilter(), partItem);
+    }
+
+    @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        return keyTypeSelection;
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        if (!this.keyTypeSelection.equals(selection)) {
+            this.keyTypeSelection = selection;
+            this.importStrategy = null;
+            getHost().markForSave();
+            getMainNode().ifPresent((grid, node) -> grid.getTickManager().alertDevice(node));
+        }
+    }
+
+    @Override
+    public boolean supportsKeyTypeForFilter(AEKeyType<?> type) {
+        return type.isStorageType() && StackWorldBehaviors.hasImportStrategy(type);
+    }
+
+    @Override
+    public void readFromNBT(CompoundTag extra) {
+        super.readFromNBT(extra);
+        keyTypeSelection = KeyTypeSelection.readFromNBT(extra);
+        importStrategy = null;
+    }
+
+    @Override
+    public void writeToNBT(CompoundTag extra) {
+        super.writeToNBT(extra);
+        keyTypeSelection.writeToNBT(extra);
+    }
+
+    @Override
+    public void importSettings(SettingsFrom mode, CompoundTag input, @Nullable Player player) {
+        super.importSettings(mode, input, player);
+        keyTypeSelection = KeyTypeSelection.readFromNBT(input);
+        importStrategy = null;
+    }
+
+    @Override
+    public void exportSettings(SettingsFrom mode, CompoundTag output) {
+        super.exportSettings(mode, output);
+        keyTypeSelection.writeToNBT(output);
     }
 
     @Override
@@ -43,7 +98,8 @@ public class ImportBusPart extends IOBusPart {
             var self = this.getHost().getBlockEntity();
             var fromPos = self.getBlockPos().relative(this.getSide());
             var fromSide = getSide().getOpposite();
-            importStrategy = StackWorldBehaviors.createImportFacade((ServerLevel) getLevel(), fromPos, fromSide);
+            importStrategy = StackWorldBehaviors.createImportFacade((ServerLevel) getLevel(), fromPos, fromSide,
+                    keyTypeSelection);
         }
 
         var context = new StackTransferContextImpl(

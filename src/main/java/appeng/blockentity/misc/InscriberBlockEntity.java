@@ -40,6 +40,7 @@ import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
 
 import appeng.api.config.Actionable;
+import appeng.api.config.InscriberInputCapacity;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.config.PowerUnits;
 import appeng.api.config.Setting;
@@ -154,6 +155,7 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         this.configManager.registerSetting(Settings.INSCRIBER_SEPARATE_SIDES, YesNo.NO);
         this.configManager.registerSetting(Settings.AUTO_EXPORT, YesNo.NO);
         this.configManager.registerSetting(Settings.INSCRIBER_BUFFER_SIZE, YesNo.YES);
+        this.configManager.registerSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.MAX);
 
         var automationFilter = new AutomationFilter();
         this.topItemHandlerExtern = new FilteredInternalInventory(this.topItemHandler, automationFilter);
@@ -183,6 +185,13 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         super.loadTag(data);
         this.upgrades.readFromNBT(data, "upgrades");
         this.configManager.readFromNBT(data);
+        if (!data.contains(Settings.INSCRIBER_INPUT_CAPACITY.getName())
+                && data.contains(Settings.INSCRIBER_BUFFER_SIZE.getName())) {
+            this.configManager.putSetting(Settings.INSCRIBER_INPUT_CAPACITY,
+                    InscriberInputCapacity.fromLegacyYesNo(
+                            this.configManager.getSetting(Settings.INSCRIBER_BUFFER_SIZE)));
+        }
+        applyInputCapacity(this.configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY));
 
         // Update stack tracker
         lastStacks.put(topItemHandler, topItemHandler.getStackInSlot(0));
@@ -302,8 +311,17 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
     private boolean hasCraftWork() {
         var task = this.getTask();
         if (task != null) {
-            // Only process if the result would fit.
-            return sideItemHandler.insertItem(1, task.getResultItem().copy(), true).isEmpty();
+            // Read-only probe against output slot 1 avoids allocating task.getResultItem().copy() every tick.
+            var result = task.getResultItem();
+            if (result.isEmpty()) {
+                return true;
+            }
+            var existing = sideItemHandler.getStackInSlot(1);
+            int limit = Math.min(result.getMaxStackSize(), sideItemHandler.getSlotLimit(1));
+            if (existing.isEmpty()) {
+                return result.getCount() <= limit && sideItemHandler.isItemValid(1, result);
+            }
+            return existing.getCount() + result.getCount() <= limit && ItemStack.isSameItemSameTags(existing, result);
         }
 
         this.setProcessingTime(0);
@@ -488,18 +506,25 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         }
 
         if (setting == Settings.INSCRIBER_BUFFER_SIZE) {
-            if (configManager.getSetting(Settings.INSCRIBER_BUFFER_SIZE) == YesNo.YES) {
-                topItemHandler.setMaxStackSize(0, 64);
-                sideItemHandler.setMaxStackSize(0, 64);
-                bottomItemHandler.setMaxStackSize(0, 64);
-            } else {
-                topItemHandler.setMaxStackSize(0, 4);
-                sideItemHandler.setMaxStackSize(0, 4);
-                bottomItemHandler.setMaxStackSize(0, 4);
+            var capacity = InscriberInputCapacity.fromLegacyYesNo(
+                    configManager.getSetting(Settings.INSCRIBER_BUFFER_SIZE));
+            applyInputCapacity(capacity);
+            if (configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY) != capacity) {
+                configManager.putSetting(Settings.INSCRIBER_INPUT_CAPACITY, capacity);
+                return;
             }
+        } else if (setting == Settings.INSCRIBER_INPUT_CAPACITY) {
+            applyInputCapacity(configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY));
         }
 
         saveChanges();
+    }
+
+    private void applyInputCapacity(InscriberInputCapacity capacity) {
+        int stackSize = capacity.getStackSize();
+        topItemHandler.setMaxStackSize(0, stackSize);
+        sideItemHandler.setMaxStackSize(0, stackSize);
+        bottomItemHandler.setMaxStackSize(0, stackSize);
     }
 
     public long getClientStart() {

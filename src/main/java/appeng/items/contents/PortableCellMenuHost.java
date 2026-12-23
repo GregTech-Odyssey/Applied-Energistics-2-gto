@@ -45,7 +45,7 @@ import appeng.util.ConfigManager;
 /**
  * Hosts the terminal interface for a {@link appeng.items.tools.powered.AbstractPortableCell}.
  */
-public class PortableCellMenuHost extends ItemMenuHost implements IPortableTerminal {
+public class PortableCellMenuHost extends ItemMenuHost implements IPortableTerminal, IKeyTypeSelectionHost {
     private final BiConsumer<Player, ISubMenu> returnMainMenu;
     private final MEStorage cellStorage;
     private final AbstractPortableCell item;
@@ -79,6 +79,18 @@ public class PortableCellMenuHost extends ItemMenuHost implements IPortableTermi
     @Override
     public MEStorage getInventory() {
         return cellStorage;
+    }
+
+    @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        return KeyTypeSelection.readFromNBT(getItemStack().getOrCreateTag());
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        var tag = getItemStack().getOrCreateTag();
+        selection.writeToNBT(tag);
+        tag.putString(Settings.TYPE_FILTER.getName(), selection.toTypeFilter().name());
     }
 
     @Override

@@ -38,6 +38,7 @@ import appeng.util.prioritylist.FuzzyPriorityList;
 import appeng.util.prioritylist.IPartitionList;
 import appeng.util.prioritylist.MergedPriorityList;
 import appeng.util.prioritylist.PrecisePriorityList;
+import appeng.util.prioritylist.UnresolvedPriorityList;
 
 public class ViewCellItem extends AEBaseItem implements ICellWorkbenchItem {
     public ViewCellItem(Properties properties) {
@@ -77,14 +78,18 @@ public class ViewCellItem extends AEBaseItem implements ICellWorkbenchItem {
                     }
                 }
 
-                if (!priorityList.isEmpty()) {
+                if (!priorityList.isEmpty() || config.hasUnresolvedStacks()) {
                     var upgrades = vc.getUpgrades(currentViewCell);
                     var hasInverter = upgrades.isInstalled(AEItems.INVERTER_CARD);
-                    if (upgrades.isInstalled(AEItems.FUZZY_CARD)) {
-                        myMergedList.addNewList(new FuzzyPriorityList(priorityList, fzMode), !hasInverter);
+                    IPartitionList cellList;
+                    if (priorityList.isEmpty()) {
+                        cellList = UnresolvedPriorityList.INSTANCE;
+                    } else if (upgrades.isInstalled(AEItems.FUZZY_CARD)) {
+                        cellList = new FuzzyPriorityList(priorityList, fzMode);
                     } else {
-                        myMergedList.addNewList(new PrecisePriorityList(priorityList), !hasInverter);
+                        cellList = new PrecisePriorityList(priorityList);
                     }
+                    myMergedList.addNewList(cellList, !hasInverter);
 
                     myPartitionList = myMergedList;
                 }

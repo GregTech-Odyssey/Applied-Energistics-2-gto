@@ -46,6 +46,8 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 
 import appeng.api.config.AccessRestriction;
 import appeng.api.config.Actionable;
+import appeng.api.config.IKeyTypeSelectionHost;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.config.Settings;
 import appeng.api.config.SortDir;
@@ -95,7 +97,7 @@ import appeng.util.inv.filter.IAEItemFilter;
 
 public class ChestBlockEntity extends AENetworkPowerBlockEntity
         implements IMEChest, ITerminalHost, IPriorityHost, IColorableBlockEntity,
-        ServerTickingBlockEntity, IStorageProvider, MEStorageHost {
+        ServerTickingBlockEntity, IStorageProvider, MEStorageHost, IKeyTypeSelectionHost {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChestBlockEntity.class);
 
@@ -106,6 +108,7 @@ public class ChestBlockEntity extends AENetworkPowerBlockEntity
 
     private final IActionSource mySrc = new MachineSource(this);
     private final IConfigManager config = new ConfigManager(this::saveChanges);
+    private KeyTypeSelection keyTypeSelection = KeyTypeSelection.ALL;
     private int priority = 0;
     // Client-side cell state or last cell-state sent to client (for update-checking)
     private CellState clientCellState = CellState.ABSENT;
@@ -395,9 +398,28 @@ public class ChestBlockEntity extends AENetworkPowerBlockEntity
     }
 
     @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        return keyTypeSelection;
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        if (!this.keyTypeSelection.equals(selection)) {
+            this.keyTypeSelection = selection;
+            var nextFilter = selection.toTypeFilter();
+            var prevFilter = this.config.getSetting(Settings.TYPE_FILTER);
+            this.config.putSetting(Settings.TYPE_FILTER, nextFilter);
+            if (prevFilter == nextFilter) {
+                this.saveChanges();
+            }
+        }
+    }
+
+    @Override
     public void loadTag(CompoundTag data) {
         super.loadTag(data);
         this.config.readFromNBT(data);
+        this.keyTypeSelection = KeyTypeSelection.readFromNBT(data);
         this.priority = data.getInt("priority");
         if (data.contains("paintedColor")) {
             this.paintedColor = AEColor.values()[data.getByte("paintedColor")];
@@ -408,6 +430,7 @@ public class ChestBlockEntity extends AENetworkPowerBlockEntity
     public void saveAdditional(CompoundTag data) {
         super.saveAdditional(data);
         this.config.writeToNBT(data);
+        this.keyTypeSelection.writeToNBT(data);
         data.putInt("priority", this.priority);
         data.putByte("paintedColor", (byte) this.paintedColor.ordinal());
     }

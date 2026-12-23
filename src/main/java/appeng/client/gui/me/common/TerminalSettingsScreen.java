@@ -11,6 +11,8 @@ import appeng.integration.abstraction.ItemListMod;
 import appeng.menu.SlotSemantics;
 import appeng.menu.me.common.MEStorageMenu;
 
+import com.gto.ae.core.localization.ExtendedLangs;
+
 public class TerminalSettingsScreen<C extends MEStorageMenu> extends AESubScreen<C, MEStorageScreen<C>> {
 
     private final AECheckbox pinAutoCraftedItemsCheckbox;
@@ -25,6 +27,7 @@ public class TerminalSettingsScreen<C extends MEStorageMenu> extends AESubScreen
     private final AECheckbox syncWithExternalCheckbox;
     private final AECheckbox exposeInventoryExternalCheckbox;
     private final AECheckbox clearExternalCheckbox;
+    private final AECheckbox darkModeCheckbox;
 
     public TerminalSettingsScreen(MEStorageScreen<C> parent) {
         super(parent, "/screens/terminals/terminal_settings.json");
@@ -68,6 +71,8 @@ public class TerminalSettingsScreen<C extends MEStorageMenu> extends AESubScreen
                 GuiText.SearchSettingsClearExternal.text(externalSearchMod), this::save);
         exposeInventoryExternalCheckbox = widgets.addCheckbox("exposeInventoryExternalCheckbox",
                 GuiText.SearchSettingsExposeInventoryExternal.text(externalSearchMod), this::save);
+        darkModeCheckbox = widgets.addCheckbox("darkModeCheckbox",
+                ExtendedLangs.DarkMode.text(), this::save);
 
         updateState();
     }
@@ -111,6 +116,7 @@ public class TerminalSettingsScreen<C extends MEStorageMenu> extends AESubScreen
         syncWithExternalCheckbox.setSelected(config.isSyncWithExternalSearch());
         clearExternalCheckbox.setSelected(config.isClearExternalSearchOnOpen());
         exposeInventoryExternalCheckbox.setSelected(config.isExposeNetworkInventoryExternal());
+        darkModeCheckbox.setSelected(config.isDarkMode());
 
         rememberCheckbox.visible = useInternalSearchRadio.isSelected();
         autoFocusCheckbox.visible = useInternalSearchRadio.isSelected();
@@ -136,6 +142,7 @@ public class TerminalSettingsScreen<C extends MEStorageMenu> extends AESubScreen
         config.setPinAutoCraftedItems(pinAutoCraftedItemsCheckbox.isSelected());
         config.setNotifyForFinishedCraftingJobs(notifyForFinishedCraftingJobsCheckbox.isSelected());
         config.setClearGridOnClose(clearGridOnCloseCheckbox.isSelected());
+        config.setDarkMode(darkModeCheckbox.isSelected());
 
         updateState();
     }

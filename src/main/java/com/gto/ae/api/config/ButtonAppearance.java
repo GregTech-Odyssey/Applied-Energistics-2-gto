@@ -245,6 +245,16 @@ public final class ButtonAppearance {
                 ButtonToolTips.InscriberBufferSize,
                 ButtonToolTips.InscriberBufferLow);
 
+        registerApp(Icon.INSCRIBER_BUFFER_LOW, Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.ONE,
+                ButtonToolTips.InscriberBufferSize,
+                ExtendedLangs.InscriberBufferOne);
+        registerApp(Icon.INSCRIBER_BUFFER_LOW, Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.FOUR,
+                ButtonToolTips.InscriberBufferSize,
+                ExtendedLangs.InscriberBufferFour);
+        registerApp(Icon.INSCRIBER_BUFFER_HIGH, Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.MAX,
+                ButtonToolTips.InscriberBufferSize,
+                ExtendedLangs.InscriberBufferMax);
+
         // ==== Extended Settings ====
         registerApp(IconsExtended.WORLING_STATUS_IDLE, WORKING_STATUS_SETTING, WorkingStatus.IDLE,
                 ExtendedLangs.WorkingStatusFilterModeTooltip,

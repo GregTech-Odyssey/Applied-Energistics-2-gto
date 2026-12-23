@@ -245,7 +245,7 @@ public class Repo implements IClientRepo {
 
     private void addEntriesToView(Collection<GridInventoryEntry> entries) {
         var viewMode = this.sortSrc.getSortDisplay();
-        var typeFilter = this.sortSrc.getTypeFilter().getFilter();
+        var keyTypes = this.sortSrc.getKeyTypeSelection();
 
         for (var entry : entries) {
             if (PinnedKeys.isPinned(entry.getWhat(), PinnedKeys.PinReason.CRAFTING)) {
@@ -271,7 +271,7 @@ public class Repo implements IClientRepo {
                 continue;
             }
 
-            if (!typeFilter.matches(entry.getWhat())) {
+            if (!keyTypes.includes(entry.getWhat().getType())) {
                 continue;
             }
 

@@ -18,7 +18,11 @@
 
 package appeng.me.cells;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+
+import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -60,6 +64,10 @@ public final class BasicCellInventory implements StorageCell {
     private short storedItems;
     private long storedItemCount;
     private AEKeyLongMap<AEKey> storedAmounts;
+    @Nullable
+    private List<CompoundTag> unresolvedKeys;
+    @Nullable
+    private LongArrayList unresolvedAmounts;
     private final ItemStack i;
     private final IBasicCellItem cellType;
     private final long maxItemsPerType; // max items per type, basically infinite unless there is a distribution card.
@@ -183,7 +191,7 @@ public final class BasicCellInventory implements StorageCell {
 
     @Override
     public boolean canFitInsideCell() {
-        return cellType.storableInStorageCell() || getAvailableStacks().isEmpty();
+        return cellType.storableInStorageCell() || getStoredItemTypes() == 0;
     }
 
     private AEKeyLongMap<AEKey> getCellItems() {
@@ -217,6 +225,19 @@ public final class BasicCellInventory implements StorageCell {
             }
         }
 
+        int unresolvedCount = 0;
+        if (unresolvedKeys != null && unresolvedAmounts != null) {
+            unresolvedCount = Math.min(unresolvedKeys.size(), unresolvedAmounts.size());
+            for (int i = 0; i < unresolvedCount; i++) {
+                long amount = unresolvedAmounts.getLong(i);
+                if (amount > 0) {
+                    itemCount += amount;
+                    keys.add(unresolvedKeys.get(i).copy());
+                    amounts.add(amount);
+                }
+            }
+        }
+
         if (keys.isEmpty()) {
             getTag().remove(STACK_KEYS);
             getTag().remove(STACK_AMOUNTS);
@@ -225,7 +246,7 @@ public final class BasicCellInventory implements StorageCell {
             getTag().putLongArray(STACK_AMOUNTS, amounts.toArray(new long[0]));
         }
 
-        this.storedItems = (short) this.storedAmounts.size();
+        this.storedItems = (short) (this.storedAmounts.size() + unresolvedCount);
 
         this.storedItemCount = itemCount;
         if (itemCount == 0) {
@@ -249,10 +270,16 @@ public final class BasicCellInventory implements StorageCell {
     private void saveChanges() {
         this.changeVersionStale = true;
         // recalculate values
-        this.storedItems = (short) this.storedAmounts.size();
+        int unresolvedCount = unresolvedAmounts == null ? 0 : unresolvedAmounts.size();
+        this.storedItems = (short) (this.storedAmounts.size() + unresolvedCount);
         this.storedItemCount = 0;
         for (var storedAmount : this.storedAmounts.values()) {
             this.storedItemCount += storedAmount;
+        }
+        if (unresolvedAmounts != null) {
+            for (int idx = 0; idx < unresolvedAmounts.size(); idx++) {
+                this.storedItemCount += unresolvedAmounts.getLong(idx);
+            }
         }
 
         this.isPersisted = false;
@@ -266,6 +293,8 @@ public final class BasicCellInventory implements StorageCell {
 
     private void loadCellItems() {
         boolean corruptedTag = false;
+        unresolvedKeys = null;
+        unresolvedAmounts = null;
 
         var amounts = getTag().getLongArray(STACK_AMOUNTS);
         var tags = getTag().getList(STACK_KEYS, Tag.TAG_COMPOUND);
@@ -274,12 +303,22 @@ public final class BasicCellInventory implements StorageCell {
                     amounts.length, tags.size());
         }
 
-        for (int i = 0; i < amounts.length; i++) {
+        int count = Math.min(amounts.length, tags.size());
+        for (int i = 0; i < count; i++) {
             var amount = amounts[i];
-            AEKey key = AEKey.fromTagGeneric(tags.getCompound(i));
-
-            if (amount <= 0 || key == null) {
+            if (amount <= 0) {
                 corruptedTag = true;
+                continue;
+            }
+            var rawKey = tags.getCompound(i);
+            AEKey key = AEKey.fromTagGeneric(rawKey);
+            if (key == null) {
+                if (unresolvedKeys == null) {
+                    unresolvedKeys = new ArrayList<>();
+                    unresolvedAmounts = new LongArrayList();
+                }
+                unresolvedKeys.add(rawKey.copy());
+                unresolvedAmounts.add(amount);
             } else {
                 storedAmounts.put(key, amount);
             }

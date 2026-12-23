@@ -256,15 +256,9 @@ public class FormationPlanePart extends UpgradeablePart implements IStorageProvi
      * fuzzy support.
      */
     private IPartitionList createFilter() {
-        var builder = IPartitionList.builder();
-        if (isUpgradedWith(AEItems.FUZZY_CARD)) {
-            builder.fuzzyMode(getConfigManager().getSetting(Settings.FUZZY_MODE));
-        }
-        var slotsToUse = 18 + this.getInstalledUpgrades(AEItems.CAPACITY_CARD) * 9;
-        for (var x = 0; x < this.config.size() && x < slotsToUse; x++) {
-            builder.add(this.config.getKey(x));
-        }
-        return builder.build();
+        int slotsToUse = 18 + getInstalledUpgrades(AEItems.CAPACITY_CARD) * 9;
+        return config.createPartitionList(slotsToUse,
+                isUpgradedWith(AEItems.FUZZY_CARD) ? getConfigManager().getSetting(Settings.FUZZY_MODE) : null);
     }
 
     /**

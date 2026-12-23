@@ -92,7 +92,7 @@ import com.gto.ae.hooks.gui.menu.IRepoMenu;
  */
 public class MEStorageMenu extends AEBaseMenu
         implements IConfigManagerListener, IConfigurableObject, IMEInteractionHandler,
-        IRepoMenu, UpgradeInterface {
+        IRepoMenu, UpgradeInterface, IKeyTypeSelectionHost {
 
     public static final MenuType<MEStorageMenu> TYPE = MenuTypeBuilder
             .<MEStorageMenu, ITerminalHost>create(MEStorageMenu::new, ITerminalHost.class)
@@ -139,6 +139,8 @@ public class MEStorageMenu extends AEBaseMenu
      */
     @GuiSync(101)
     public boolean viewFrozen = false;
+    @GuiSync(102)
+    public KeyTypeSelection keyTypeSelection = KeyTypeSelection.ALL;
 
     private IConfigManagerListener gui;
     private IConfigManager serverCM;
@@ -321,6 +323,12 @@ public class MEStorageMenu extends AEBaseMenu
                         set.copy(serverCM, clientCM);
                         sendPacketToClient(new ConfigValuePacket(set, serverCM));
                     }
+                }
+                if (this.host instanceof IKeyTypeSelectionHost selectionHost) {
+                    this.keyTypeSelection = selectionHost.getKeyTypeSelection();
+                } else if (this.serverCM.hasSetting(Settings.TYPE_FILTER)) {
+                    this.keyTypeSelection = KeyTypeSelection.fromTypeFilter(
+                            this.serverCM.getSetting(Settings.TYPE_FILTER));
                 }
                 firstOpen = false;
 
@@ -569,6 +577,9 @@ public class MEStorageMenu extends AEBaseMenu
         } else if (action == InventoryAction.EMPTY_ITEM) {
             handleEmptyHeldItem((what, amount, mode) -> StorageHelper.poweredInsert(powerSource, storage, what, amount,
                     getActionSource(), mode));
+        } else if (action == InventoryAction.EMPTY_ITEM_ALL) {
+            handleEmptyHeldItem((what, amount, mode) -> StorageHelper.poweredInsert(powerSource, storage, what, amount,
+                    getActionSource(), mode), getCarried().getCount());
         } else if (action == InventoryAction.AUTO_CRAFT) {
             var locator = getLocator();
             if (locator != null && clickedKey != null) {
@@ -715,11 +726,12 @@ public class MEStorageMenu extends AEBaseMenu
         }
 
         var carriedBefore = getCarried().getItem();
+        int maxContainers = moveToPlayer ? Math.max(1, getCarried().getCount()) : 1;
 
         handleFillingHeldItem(
                 (amount, mode) -> StorageHelper.poweredExtraction(powerSource, storage, clickedKey, amount,
                         getActionSource(), mode),
-                clickedKey);
+                clickedKey, maxContainers);
 
         // If we grabbed an empty bucket, and after trying to fill it, it's still empty, put it back!
         if (grabbedEmptyBucket && getCarried().is(Items.BUCKET)) {
@@ -873,7 +885,39 @@ public class MEStorageMenu extends AEBaseMenu
     }
 
     public boolean canConfigureTypeFilter() {
-        return this.host.getConfigManager().hasSetting(Settings.TYPE_FILTER);
+        return this.host.getConfigManager().hasSetting(Settings.TYPE_FILTER)
+                || this.host instanceof IKeyTypeSelectionHost selectionHost
+                        && selectionHost.canConfigureKeyTypeSelection();
+    }
+
+    @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        if (isServerSide()) {
+            if (this.host instanceof IKeyTypeSelectionHost selectionHost) {
+                return selectionHost.getKeyTypeSelection();
+            }
+            if (this.serverCM != null && this.serverCM.hasSetting(Settings.TYPE_FILTER)) {
+                return KeyTypeSelection.fromTypeFilter(this.serverCM.getSetting(Settings.TYPE_FILTER));
+            }
+        }
+        return keyTypeSelection;
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        this.keyTypeSelection = selection;
+        if (isServerSide()) {
+            if (this.host instanceof IKeyTypeSelectionHost selectionHost) {
+                selectionHost.setKeyTypeSelection(selection);
+            } else if (this.serverCM != null && this.serverCM.hasSetting(Settings.TYPE_FILTER)) {
+                this.serverCM.putSetting(Settings.TYPE_FILTER, selection.toTypeFilter());
+            }
+        }
+    }
+
+    @Override
+    public boolean canConfigureKeyTypeSelection() {
+        return canConfigureTypeFilter();
     }
 
     public ITerminalHost getHost() {

@@ -37,8 +37,6 @@ import appeng.api.config.CondenserOutput;
 import appeng.api.config.Settings;
 import appeng.api.inventories.BaseInternalInventory;
 import appeng.api.inventories.InternalInventory;
-import appeng.api.inventories.TrashFluidHandler;
-import appeng.api.inventories.TrashItemHandler;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEKeyTypes;
 import appeng.api.storage.MEStorage;
@@ -58,10 +56,18 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
 
     public static final int BYTE_MULTIPLIER = 8;
 
-    private final ConfigManager cm = new ConfigManager(() -> {
+    private final ConfigManager cm = new ConfigManager(this::onOutputChanged);
+    private ItemStack output = ItemStack.EMPTY;
+
+    private void onOutputChanged() {
+        output = switch (cm.getSetting(Settings.CONDENSER_OUTPUT)) {
+            case MATTER_BALLS -> AEItems.MATTER_BALL.stack();
+            case SINGULARITY -> AEItems.SINGULARITY.stack();
+            case TRASH -> ItemStack.EMPTY;
+        };
+        fillOutput(storedPower);
         saveChanges();
-        addPower(0);
-    });
+    }
 
     private final AppEngInternalInventory outputSlot = new AppEngInternalInventory(this, 1);
     private final AppEngInternalInventory storageSlot = new AppEngInternalInventory(this, 1);
@@ -109,38 +115,51 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
         return 0;
     }
 
-    public void addPower(double rawPower) {
-        this.setStoredPower(Math.max(0.0, Math.min(this.getStorage(), this.getStoredPower() + rawPower)));
-        fillOutput();
+    long insertPower(long amount, int unitsPerPower, boolean simulate) {
+        if (output.isEmpty()) {
+            return amount;
+        }
+        if (outputSpace() == 0) {
+            return 0;
+        }
+        double capacity = getStorage();
+        double free = (capacity - storedPower) * unitsPerPower;
+        if (free <= 0) {
+            return 0;
+        }
+        // A fractional last unit can cross the threshold and immediately produce an item.
+        long accepted = Math.min(amount, (long) (capacity >= getRequiredPower() ? Math.ceil(free) : free));
+        if (!simulate && accepted > 0) {
+            fillOutput(storedPower + (double) accepted / unitsPerPower);
+        }
+        return accepted;
     }
 
-    private void fillOutput() {
-        var requiredPower = this.getRequiredPower();
-        while (requiredPower <= this.getStoredPower() && !getOutput().isEmpty() && requiredPower > 0) {
-            this.setStoredPower(this.getStoredPower() - requiredPower);
-            if (!this.addOutput()) {
-                break;
-            }
+    public void addPower(double rawPower) {
+        if (!output.isEmpty()) {
+            fillOutput(Math.max(0, Math.min(getStorage(), storedPower + rawPower)));
         }
     }
 
-    /**
-     * make sure you validate with canAddOutput prior to this.
-     */
-    private boolean addOutput() {
-        return this.outputSlot.insertItem(0, getOutput(), false).isEmpty();
+    private int outputSpace() {
+        var stack = outputSlot.getStackInSlot(0);
+        int room = Math.min(outputSlot.getSlotLimit(0), output.getMaxStackSize()) - stack.getCount();
+        return room > 0 && (stack.isEmpty() || ItemStack.isSameItemSameTags(stack, output)) ? room : 0;
+    }
+
+    private void fillOutput(double power) {
+        double cost = getRequiredPower();
+        int produced = cost > 0 && power >= cost && !output.isEmpty() ? Math.min((int) (power / cost), outputSpace())
+                : 0;
+        // Changing the output slot synchronously calls onChangeInventory.
+        setStoredPower(power - produced * cost);
+        if (produced > 0) {
+            outputSlot.setItemDirect(0, output.copyWithCount(outputSlot.getStackInSlot(0).getCount() + produced));
+        }
     }
 
     InternalInventory getOutputSlot() {
         return this.outputSlot;
-    }
-
-    private ItemStack getOutput() {
-        return switch (this.cm.getSetting(Settings.CONDENSER_OUTPUT)) {
-            case MATTER_BALLS -> AEItems.MATTER_BALL.stack();
-            case SINGULARITY -> AEItems.SINGULARITY.stack();
-            default -> ItemStack.EMPTY;
-        };
     }
 
     public double getRequiredPower() {
@@ -155,7 +174,7 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
     @Override
     public void onChangeInventory(InternalInventory inv, int slot) {
         if (inv == outputSlot) {
-            fillOutput();
+            fillOutput(storedPower);
             meStorage.cache.markAsDirty();
         }
     }
@@ -170,6 +189,9 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
     }
 
     private void setStoredPower(double storedPower) {
+        if (this.storedPower == storedPower) {
+            return;
+        }
         this.storedPower = storedPower;
         if (level != null) {
             level.blockEntityChanged(getBlockPos());
@@ -180,21 +202,15 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
         return meStorage;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction facing) {
+        // Automation may keep the same handler across output mode changes.
         if (capability == ForgeCapabilities.ITEM_HANDLER) {
-            return (LazyOptional<T>) LazyOptional
-                    .of(cm.getSetting(Settings.CONDENSER_OUTPUT) == CondenserOutput.TRASH ? TrashItemHandler.SUPPLIER
-                            : this.externalInv::toItemHandler);
+            return LazyOptional.of(externalInv::toItemHandler).cast();
         } else if (capability == ForgeCapabilities.FLUID_HANDLER) {
-            return (LazyOptional<T>) LazyOptional.of(
-                    () -> cm.getSetting(Settings.CONDENSER_OUTPUT) == CondenserOutput.TRASH ? TrashFluidHandler.INSTANCE
-                            : this.fluidHandler);
+            return LazyOptional.of(() -> fluidHandler).cast();
         } else if (capability == Capabilities.STORAGE) {
-            return (LazyOptional<T>) LazyOptional
-                    .of(() -> cm.getSetting(Settings.CONDENSER_OUTPUT) == CondenserOutput.TRASH ? MEStorage.TRASH
-                            : this.meStorage);
+            return LazyOptional.of(() -> meStorage).cast();
         }
         return super.getCapability(capability, facing);
     }
@@ -214,22 +230,29 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
 
         @Override
         public boolean isItemValid(int slot, ItemStack stack) {
-            return true;
+            return insertPower(1, 1, true) > 0;
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return (int) insertPower(Integer.MAX_VALUE, 1, true);
         }
 
         @Override
         public void setItemDirect(int slotIndex, ItemStack stack) {
             if (!stack.isEmpty()) {
-                CondenserBlockEntity.this.addPower(stack.getCount());
+                insertPower(stack.getCount(), 1, false);
             }
         }
 
         @Override
         public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-            if (!simulate && !stack.isEmpty()) {
-                CondenserBlockEntity.this.addPower(stack.getCount());
+            int count = stack.getCount();
+            int accepted = (int) insertPower(count, 1, simulate);
+            if (accepted == 0) {
+                return stack;
             }
-            return ItemStack.EMPTY;
+            return accepted == count ? ItemStack.EMPTY : stack.copyWithCount(count - accepted);
         }
 
         @Override
@@ -256,22 +279,18 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
 
         @Override
         public int getCapacity() {
-            return AEFluidKey.AMOUNT_BUCKET;
+            return output.isEmpty() ? Integer.MAX_VALUE : AEFluidKey.AMOUNT_BUCKET;
         }
 
         @Override
         public boolean isFluidValid(FluidStack stack) {
-            return !stack.isEmpty();
+            return !stack.isEmpty() && insertPower(1, AEKeyTypes.FLUIDS.getAmountPerOperation(), true) > 0;
         }
 
         @Override
         public int fill(FluidStack resource, FluidAction action) {
-            int amount = resource.isEmpty() ? 0 : Math.min(resource.getAmount(), AEFluidKey.AMOUNT_BUCKET);
-            if (amount > 0 && action == FluidAction.EXECUTE) {
-                var transferFactor = (double) AEKeyTypes.FLUIDS.getAmountPerOperation();
-                CondenserBlockEntity.this.addPower(amount / transferFactor);
-            }
-            return amount;
+            int amount = Math.min(resource.getAmount(), getCapacity());
+            return (int) insertPower(amount, AEKeyTypes.FLUIDS.getAmountPerOperation(), action.simulate());
         }
 
         @Override

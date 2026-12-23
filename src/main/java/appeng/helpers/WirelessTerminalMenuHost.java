@@ -27,7 +27,10 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 
 import appeng.api.config.Actionable;
+import appeng.api.config.IKeyTypeSelectionHost;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.PowerMultiplier;
+import appeng.api.config.Settings;
 import appeng.api.features.HotkeyAction;
 import appeng.api.implementations.blockentities.IWirelessAccessPoint;
 import appeng.api.implementations.menuobjects.IPortableTerminal;
@@ -46,7 +49,8 @@ import appeng.menu.ISubMenu;
 
 import com.gto.ae.hooks.WirelessSignalHooks;
 
-public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableTerminal, IActionHost {
+public class WirelessTerminalMenuHost extends ItemMenuHost
+        implements IPortableTerminal, IActionHost, IKeyTypeSelectionHost {
 
     private final WirelessTerminalItem terminal;
     private final BiConsumer<Player, ISubMenu> returnToMainMenu;
@@ -111,6 +115,18 @@ public class WirelessTerminalMenuHost extends ItemMenuHost implements IPortableT
             return this.terminal.usePower(getPlayer(), extracted, getItemStack()) ? extracted : 0;
         }
         return 0.0;
+    }
+
+    @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        return KeyTypeSelection.readFromNBT(getItemStack().getOrCreateTag());
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        var tag = getItemStack().getOrCreateTag();
+        selection.writeToNBT(tag);
+        tag.putString(Settings.TYPE_FILTER.getName(), selection.toTypeFilter().name());
     }
 
     @Override

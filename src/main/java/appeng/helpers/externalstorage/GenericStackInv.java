@@ -44,6 +44,8 @@ import appeng.util.ConfigMenuInventory;
 
 public class GenericStackInv implements GenericInternalInventory {
     protected final GenericStack[] stacks;
+    @Nullable
+    protected CompoundTag[] unresolvedTags;
     protected final Runnable listener;
     protected boolean suppressOnChange;
     protected boolean onChangeSuppressed;
@@ -134,9 +136,49 @@ public class GenericStackInv implements GenericInternalInventory {
         if (stack != null && getMaxAmount(stack.what()) < stack.amount()) {
             stack = new GenericStack(stack.what(), getMaxAmount(stack.what()));
         }
-        if (!Objects.equals(stacks[slot], stack)) {
+        boolean clearedUnresolved = false;
+        if (unresolvedTags != null && unresolvedTags[slot] != null) {
+            unresolvedTags[slot] = null;
+            clearedUnresolved = true;
+        }
+        if (clearedUnresolved || !Objects.equals(stacks[slot], stack)) {
             stacks[slot] = stack;
             onChange();
+        }
+    }
+
+    public boolean hasUnresolvedStacks() {
+        if (unresolvedTags == null) {
+            return false;
+        }
+        for (var tag : unresolvedTags) {
+            if (tag != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isSlotUnresolved(int slot) {
+        return unresolvedTags != null && unresolvedTags[slot] != null;
+    }
+
+    public void copySlotFrom(int slot, GenericStackInv from) {
+        if (from.unresolvedTags != null && from.unresolvedTags[slot] != null) {
+            var copy = from.unresolvedTags[slot].copy();
+            boolean changed = stacks[slot] != null
+                    || unresolvedTags == null
+                    || !Objects.equals(unresolvedTags[slot], copy);
+            stacks[slot] = null;
+            if (unresolvedTags == null) {
+                unresolvedTags = new CompoundTag[stacks.length];
+            }
+            unresolvedTags[slot] = copy;
+            if (changed) {
+                onChange();
+            }
+        } else {
+            setStack(slot, from.getStack(slot));
         }
     }
 
@@ -247,8 +289,15 @@ public class GenericStackInv implements GenericInternalInventory {
     public ListTag writeToTag() {
         ListTag tag = new ListTag();
 
-        for (var stack : stacks) {
-            tag.add(GenericStack.writeTag(stack));
+        for (int i = 0; i < stacks.length; i++) {
+            var stack = stacks[i];
+            if (stack != null) {
+                tag.add(GenericStack.writeTag(stack));
+            } else if (unresolvedTags != null && unresolvedTags[i] != null) {
+                tag.add(unresolvedTags[i].copy());
+            } else {
+                tag.add(new CompoundTag());
+            }
         }
 
         // Strip out trailing nulls
@@ -265,8 +314,8 @@ public class GenericStackInv implements GenericInternalInventory {
 
     public void writeToChildTag(CompoundTag tag, String name) {
         boolean isEmpty = true;
-        for (var stack : stacks) {
-            if (stack != null) {
+        for (int i = 0; i < stacks.length; i++) {
+            if (stacks[i] != null || (unresolvedTags != null && unresolvedTags[i] != null)) {
                 isEmpty = false;
                 break;
             }
@@ -282,16 +331,50 @@ public class GenericStackInv implements GenericInternalInventory {
     public void readFromTag(ListTag tag) {
         boolean changed = false;
         for (int i = 0; i < Math.min(size(), tag.size()); ++i) {
-            var stack = GenericStack.readTag(tag.getCompound(i));
-            if (!Objects.equals(stack, stacks[i])) {
-                stacks[i] = stack;
-                changed = true;
+            var entry = tag.getCompound(i);
+            if (entry.isEmpty()) {
+                if (stacks[i] != null) {
+                    stacks[i] = null;
+                    changed = true;
+                }
+                if (unresolvedTags != null && unresolvedTags[i] != null) {
+                    unresolvedTags[i] = null;
+                    changed = true;
+                }
+                continue;
+            }
+            var stack = GenericStack.readTag(entry);
+            if (stack != null) {
+                if (!Objects.equals(stack, stacks[i])) {
+                    stacks[i] = stack;
+                    changed = true;
+                }
+                if (unresolvedTags != null && unresolvedTags[i] != null) {
+                    unresolvedTags[i] = null;
+                    changed = true;
+                }
+            } else {
+                if (stacks[i] != null) {
+                    stacks[i] = null;
+                    changed = true;
+                }
+                if (unresolvedTags == null) {
+                    unresolvedTags = new CompoundTag[stacks.length];
+                }
+                if (!Objects.equals(unresolvedTags[i], entry)) {
+                    unresolvedTags[i] = entry.copy();
+                    changed = true;
+                }
             }
         }
         // Ensure any of the remaining slots are cleared
         for (int i = tag.size(); i < size(); i++) {
             if (stacks[i] != null) {
                 stacks[i] = null;
+                changed = true;
+            }
+            if (unresolvedTags != null && unresolvedTags[i] != null) {
+                unresolvedTags[i] = null;
                 changed = true;
             }
         }
@@ -310,7 +393,12 @@ public class GenericStackInv implements GenericInternalInventory {
         for (int i = 0; i < stacks.length; i++) {
             changed |= stacks[i] != null;
             stacks[i] = null;
+            if (unresolvedTags != null && unresolvedTags[i] != null) {
+                unresolvedTags[i] = null;
+                changed = true;
+            }
         }
+        unresolvedTags = null;
         if (changed) {
             onChange();
         }
