@@ -309,7 +309,8 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
             for (var target : CapabilityP2PTunnelPart.this.getOutputs()) {
                 try (var capabilityGuard = target.getAdjacentCapability()) {
                     var storage = capabilityGuard.getStorage(StorageAccess.INSERT);
-                    if (storage != null && storage.isInfinite()) return true;
+                    if (storage != null && storage.isInfinite())
+                        return true;
                 }
             }
             return false;
@@ -392,7 +393,8 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                 var target = (P) tunnel;
                 try (var capabilityGuard = target.getAdjacentCapability()) {
                     var storage = capabilityGuard.getStorage(StorageAccess.EXTRACT);
-                    if (storage != null && storage.isInfinite()) return true;
+                    if (storage != null && storage.isInfinite())
+                        return true;
                 }
             }
             return false;
