@@ -499,8 +499,9 @@ public final class NetworkStorage implements MEStorage {
                     remaining -= inv.insert(what, remaining, type, src);
                     continue;
                 }
-                // A storage bus forwards the same stack. The child may only allocate the unreserved part to its CPUs.
-                var child = networkLinks.contains(inv) ? unwrapNetwork(inv) : null;
+                // A bus can switch to a subnet before it remounts. Only its current target may claim the unreserved
+                // part.
+                var child = unwrapNetwork(inv);
                 long accepted;
                 if (child != null && !child.mountsInUse) {
                     child.reservedByParent = reserved;
