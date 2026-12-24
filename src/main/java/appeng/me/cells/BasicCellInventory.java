@@ -312,8 +312,9 @@ public final class BasicCellInventory implements StorageCell {
                 }
                 unresolvedKeys.add(rawKey.copy());
                 unresolvedAmounts.add(amount);
-            } else {
-                storedAmounts.put(key, amount);
+            } else if (storedAmounts.addTo(key, amount) > 0) {
+                // Different saved entries can resolve to the same key after a mod update.
+                corruptedTag = true;
             }
         }
 
@@ -437,6 +438,14 @@ public final class BasicCellInventory implements StorageCell {
             return 0;
         }
 
+        // A cell that cannot be nested must not be accepted by the void upgrade either.
+        if (what instanceof AEItemKey itemKey) {
+            var cellInv = StorageCells.getCellInventory(itemKey.toStack(), null);
+            if (cellInv != null && !cellInv.canFitInsideCell()) {
+                return 0;
+            }
+        }
+
         // Run regular insert logic and then apply void upgrade to the returned value.
         long inserted = innerInsert(what, amount, mode);
 
@@ -451,16 +460,6 @@ public final class BasicCellInventory implements StorageCell {
 
     // Inner insert for items that pass the filter.
     private long innerInsert(AEKey what, long amount, Actionable mode) {
-        // Prevent non-empty storage cells from being recursively stored inside this cell
-        if (what instanceof AEItemKey itemKey) {
-            var stack = itemKey.toStack();
-
-            var cellInv = StorageCells.getCellInventory(stack, null);
-            if (cellInv != null && !cellInv.canFitInsideCell()) {
-                return 0;
-            }
-        }
-
         var currentAmount = this.getCellItems().getLong(what);
         long remainingItemCount = this.getRemainingItemCount();
 

@@ -102,9 +102,11 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
 
     @Override
     public void loadTag(CompoundTag data) {
+        // Restoring the output slot can trigger onChangeInventory before the new mode is read.
+        this.storedPower = 0;
         super.loadTag(data);
+        this.storedPower = data.getDouble("storedPower");
         this.cm.readFromNBT(data);
-        this.setStoredPower(data.getDouble("storedPower"));
     }
 
     public double getStorage() {

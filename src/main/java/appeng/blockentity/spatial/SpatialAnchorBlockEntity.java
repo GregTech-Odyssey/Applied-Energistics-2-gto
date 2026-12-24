@@ -321,8 +321,9 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
             ChunkPos chunkPos = iterator.next();
 
             if (!requiredChunks.contains(chunkPos)) {
-                changed |= this.releaseInternal(chunkPos, false);
+                this.releaseInternal(chunkPos, false);
                 iterator.remove();
+                changed = true;
             }
         }
 
