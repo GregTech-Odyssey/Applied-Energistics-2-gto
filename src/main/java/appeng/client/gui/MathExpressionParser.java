@@ -13,6 +13,8 @@ public class MathExpressionParser {
     private static final BigDecimal THIRTY = BigDecimal.valueOf(30);
     private static final BigDecimal ONE_BILLION = BigDecimal.valueOf(1e9);
     private static final BigDecimal MAX_SHIFT = BigDecimal.valueOf(64);
+    // Chained powers of fractions can grow the scale exponentially even in a 20-character field.
+    private static final int MAX_POWER_SCALE = 4096;
     private static final BigDecimal THOUSAND = BigDecimal.valueOf(1_000L);
     private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000L);
     private static final BigDecimal BILLION = BigDecimal.valueOf(1_000_000_000L);
@@ -20,6 +22,8 @@ public class MathExpressionParser {
     private static final BigDecimal QUADRILLION = BigDecimal.valueOf(1_000_000_000_000_000L);
 
     public static Optional<BigDecimal> parse(String expression, DecimalFormat decimalFormat) {
+        // DecimalFormat consumes uppercase E itself, bypassing our exponent bounds.
+        expression = expression.replace('E', 'e');
         // Parse using the Shunting Yard Algorithm
         List<Object> output = new ArrayList<>();
         ArrayDeque<Character> operatorStack = new ArrayDeque<>();
@@ -42,7 +46,7 @@ public class MathExpressionParser {
                         return Optional.empty();
                     }
                     i = position.getIndex();
-                    if (i < len && (expression.charAt(i) == 'e' || expression.charAt(i) == 'E')) {
+                    if (i < len && expression.charAt(i) == 'e') {
                         int mark = i;
                         i++;
                         int expStart = i;
@@ -55,7 +59,7 @@ public class MathExpressionParser {
                             }
                             try {
                                 int exp = Integer.parseInt(expression.substring(expStart, i));
-                                if (Math.abs(exp) > 100) {
+                                if (exp < -100 || exp > 100) {
                                     return Optional.empty();
                                 }
                                 decimal = decimal.scaleByPowerOfTen(exp);
@@ -79,14 +83,20 @@ public class MathExpressionParser {
                 }
             }
 
+            if (!wasNumberOrRightBracket && ch != '(' && ch != '-') {
+                return Optional.empty();
+            }
+            if (ch == 'u' || ch == '(' && wasNumberOrRightBracket) {
+                return Optional.empty();
+            }
             char currentOperator = ch;
-            if ((ch == '<' || ch == '>') && i + 1 < len && expression.charAt(i + 1) == ch) {
-                currentOperator = ch;
+            if (ch == '<' || ch == '>') {
+                if (i + 1 == len || expression.charAt(i + 1) != ch) {
+                    return Optional.empty();
+                }
                 i++;
             } else if (currentOperator == '-' && !wasNumberOrRightBracket) {
                 currentOperator = 'u'; // unary minus
-            } else if (ch == '<' || ch == '>') {
-                return Optional.empty();
             }
 
             wasNumberOrRightBracket = false;
@@ -170,7 +180,11 @@ public class MathExpressionParser {
                         if (right.compareTo(THIRTY) > 0 || left.abs().compareTo(ONE_BILLION) > 0) {
                             return Optional.empty();
                         }
-                        number.push(left.pow(right.intValueExact()));
+                        int exponent = right.intValueExact();
+                        if ((long) left.scale() * exponent > MAX_POWER_SCALE) {
+                            return Optional.empty();
+                        }
+                        number.push(left.pow(exponent));
                     }
                     case '<', '>' -> {
                         right = right.stripTrailingZeros();
