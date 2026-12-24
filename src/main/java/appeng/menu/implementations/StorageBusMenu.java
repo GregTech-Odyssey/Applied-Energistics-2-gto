@@ -128,6 +128,9 @@ public class StorageBusMenu extends UpgradeableMenu<StorageBusPart> {
         inv.beginBatch();
         try {
             for (int x = 0; x < inv.size(); x++) {
+                if (inv.isSlotUnresolved(x)) {
+                    continue;
+                }
                 if (i.hasNext() && this.isSlotEnabled(x / 9 - 2)) {
                     inv.setStack(x, new GenericStack(i.next(), 1));
                 } else {

@@ -82,8 +82,7 @@ public class ImportBusPart extends IOBusPart implements IKeyTypeSelectionHost {
     @Override
     public void importSettings(SettingsFrom mode, CompoundTag input, @Nullable Player player) {
         super.importSettings(mode, input, player);
-        keyTypeSelection = KeyTypeSelection.readFromNBT(input);
-        importStrategy = null;
+        setKeyTypeSelection(KeyTypeSelection.readFromNBT(input));
     }
 
     @Override

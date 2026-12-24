@@ -56,6 +56,8 @@ import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 
+import appeng.api.config.IKeyTypeSelectionHost;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.Setting;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
@@ -122,7 +124,11 @@ public class MemoryCardItem extends AEBaseItem implements IMemoryCard, DyeableLe
         }
 
         if (exportFrom instanceof IConfigurableObject configurableObject) {
-            configurableObject.getConfigManager().writeToNBT(output);
+            var config = configurableObject.getConfigManager();
+            config.writeToNBT(output);
+            if (exportFrom instanceof IKeyTypeSelectionHost host && config.hasSetting(Settings.TYPE_FILTER)) {
+                host.getKeyTypeSelection().writeToNBT(output);
+            }
             exported.add(SettingsCategory.SETTINGS);
         }
 
@@ -150,7 +156,14 @@ public class MemoryCardItem extends AEBaseItem implements IMemoryCard, DyeableLe
         }
 
         if (importTo instanceof IConfigurableObject configurableObject) {
-            if (configurableObject.getConfigManager().readFromNBT(input)) {
+            var config = configurableObject.getConfigManager();
+            if (config.readFromNBT(input)) {
+                imported.add(SettingsCategory.SETTINGS);
+            }
+            if (importTo instanceof IKeyTypeSelectionHost host && config.hasSetting(Settings.TYPE_FILTER)
+                    && (input.contains(KeyTypeSelection.NBT_KEY, Tag.TAG_COMPOUND)
+                            || input.contains(Settings.TYPE_FILTER.getName(), Tag.TAG_STRING))) {
+                host.setKeyTypeSelection(KeyTypeSelection.readFromNBT(input));
                 imported.add(SettingsCategory.SETTINGS);
             }
         }

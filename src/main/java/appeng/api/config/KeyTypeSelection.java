@@ -50,6 +50,9 @@ public final class KeyTypeSelection implements PacketWritable {
             this.enabled = null;
         } else {
             int count = buf.readVarInt();
+            if (count < 0 || count > Byte.MAX_VALUE + 1) {
+                throw new IllegalArgumentException("Invalid key type count: " + count);
+            }
             var set = new ReferenceOpenHashSet<AEKeyType<?>>(count);
             for (int i = 0; i < count; i++) {
                 var type = AEKeyType.fromRawId(buf.readVarInt());

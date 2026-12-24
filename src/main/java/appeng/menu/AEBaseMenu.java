@@ -47,6 +47,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
+import appeng.api.behaviors.ContainerItemContext;
 import appeng.api.behaviors.ContainerItemStrategies;
 import appeng.api.config.Actionable;
 import appeng.api.implementations.menuobjects.ItemMenuHost;
@@ -455,7 +456,8 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
             if (selectedSlots.isEmpty() && playerSide && !tis.isEmpty()) {
                 // target slots in the menu...
                 for (Slot cs : this.slots) {
-                    if (cs instanceof FakeSlot && !isPlayerSideSlot(cs)) {
+                    if (cs instanceof FakeSlot fake && !isPlayerSideSlot(cs)
+                            && fake.isSlotEnabled() && fake.canAutoSetFilter()) {
                         var destination = cs.getItem();
                         if (ItemStack.isSameItemSameTags(destination, tis)) {
                             break; // Item is already in the filter
@@ -648,7 +650,7 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
     }
 
     protected final void handleFillingHeldItem(FillingSource source, AEKey what, int maxContainers) {
-        boolean filledAny = false;
+        ContainerItemContext lastFilled = null;
         var player = getPlayer();
         var playerInv = player.getInventory();
         var initialItem = getCarried().getItem();
@@ -658,7 +660,7 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
             if (carried.isEmpty() || carried.getItem() != initialItem) {
                 break;
             }
-            if (i > 0 && carried.getCount() > 1 && playerInv.getFreeSlot() == -1) {
+            if (carried.getCount() > 1 && playerInv.getFreeSlot() == -1) {
                 break;
             }
 
@@ -693,18 +695,11 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
                 break;
             }
 
-            filledAny = true;
-            if (i + 1 == maxContainers || getCarried().isEmpty()) {
-                ctx.playFillSound(player, what);
-                return;
-            }
+            lastFilled = ctx;
         }
 
-        if (filledAny) {
-            var ctx = ContainerItemStrategies.findCarriedContextForKey(what, player, this);
-            if (ctx != null) {
-                ctx.playFillSound(player, what);
-            }
+        if (lastFilled != null) {
+            lastFilled.playFillSound(player, what);
         }
     }
 
@@ -717,7 +712,7 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
     }
 
     protected final void handleEmptyHeldItem(EmptyingSink sink, int maxContainers) {
-        boolean emptiedAny = false;
+        ContainerItemContext lastEmptied = null;
         AEKey lastWhat = null;
         var player = getPlayer();
         var playerInv = player.getInventory();
@@ -728,7 +723,7 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
             if (carried.isEmpty() || carried.getItem() != initialItem) {
                 break;
             }
-            if (i > 0 && carried.getCount() > 1 && playerInv.getFreeSlot() == -1) {
+            if (carried.getCount() > 1 && playerInv.getFreeSlot() == -1) {
                 break;
             }
 
@@ -752,12 +747,14 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
                 break;
             }
 
-            // Actually drain
-            var extracted = ctx.extract(what, canInsert, Actionable.MODULATE);
-            if (extracted != canInsert) {
-                AELog.error(
-                        "Fluid item [%s] reported a different possible amount to drain than it actually provided.",
-                        getCarried());
+            // Some containers can only drain whole buckets or fixed increments.
+            var drainable = ctx.extract(what, canInsert, Actionable.SIMULATE);
+            if (drainable <= 0 || drainable != canInsert
+                    && sink.insert(what, drainable, Actionable.SIMULATE) != drainable) {
+                break;
+            }
+            var extracted = ctx.extract(what, drainable, Actionable.MODULATE);
+            if (extracted <= 0) {
                 break;
             }
 
@@ -766,19 +763,12 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
                 break;
             }
 
-            emptiedAny = true;
+            lastEmptied = ctx;
             lastWhat = what;
-            if (i + 1 == maxContainers || getCarried().isEmpty()) {
-                ctx.playEmptySound(player, what);
-                return;
-            }
         }
 
-        if (emptiedAny && lastWhat != null) {
-            var ctx = ContainerItemStrategies.findCarriedContextForKey(lastWhat, player, this);
-            if (ctx != null) {
-                ctx.playEmptySound(player, lastWhat);
-            }
+        if (lastEmptied != null) {
+            lastEmptied.playEmptySound(player, lastWhat);
         }
     }
 

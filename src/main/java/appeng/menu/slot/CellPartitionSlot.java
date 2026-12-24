@@ -26,7 +26,7 @@ public class CellPartitionSlot extends FakeSlot implements IOptionalSlot {
 
     @Override
     public ItemStack getItem() {
-        if (!this.isSlotEnabled()) {
+        if (!this.isSlotEnabled() && canAutoSetFilter()) {
             this.clearStack();
         }
 

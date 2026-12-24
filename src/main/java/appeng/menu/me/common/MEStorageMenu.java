@@ -909,7 +909,10 @@ public class MEStorageMenu extends AEBaseMenu
         if (isServerSide()) {
             if (this.host instanceof IKeyTypeSelectionHost selectionHost) {
                 selectionHost.setKeyTypeSelection(selection);
-            } else if (this.serverCM != null && this.serverCM.hasSetting(Settings.TYPE_FILTER)) {
+            }
+            // Item hosts write to NBT directly. A later sort change also saves this menu's settings.
+            if (this.serverCM != null && this.serverCM.hasSetting(Settings.TYPE_FILTER)
+                    && this.serverCM.getSetting(Settings.TYPE_FILTER) != selection.toTypeFilter()) {
                 this.serverCM.putSetting(Settings.TYPE_FILTER, selection.toTypeFilter());
             }
         }
