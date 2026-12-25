@@ -370,6 +370,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         @Nullable
         private AEKeyObjectMap<AEItemKey, IntArrayList> rebuildSlots;
         private boolean indexValid;
+        private boolean readingIndex;
         private int lastObservedSlot = -1;
 
         public ItemHandlerFacade(IItemHandler handler) {
@@ -455,23 +456,29 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
             if (observed >= 0 && observed < slotCount) {
                 totalExtracted = extractFromHandler(handler, observed, itemKey, amount, mode);
             }
-            var candidates = this.indexValid ? this.activeSlots.get(itemKey) : null;
-            int count = candidates == null ? 0 : candidates.size();
-            for (int i = 0; i < count && totalExtracted < amount; i++) {
-                int slot = candidates.getInt(i);
-                if (slot != observed && slot < slotCount) {
-                    totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+            var candidates = indexValid ? activeSlots.get(itemKey) : null;
+            // Handler callbacks may refresh the inventory twice, recycling even the active buffer.
+            boolean wasReading = readingIndex;
+            readingIndex = wasReading || candidates != null;
+            try {
+                int count = candidates == null ? 0 : candidates.size();
+                for (int i = 0; i < count && totalExtracted < amount; i++) {
+                    int slot = candidates.getInt(i);
+                    if (slot != observed && slot < slotCount) {
+                        totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                    }
                 }
-            }
-            // External mutations can add slots. The index is built in ascending order, so skip every slot already
-            // tried.
-            int next = 0;
-            for (int slot = 0; slot < slotCount && totalExtracted < amount; slot++) {
-                if (next < count && candidates.getInt(next) == slot) {
-                    next++;
-                } else if (slot != observed) {
-                    totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                // External mutations can add stacks. Skip every slot already tried, including in simulations.
+                int next = 0;
+                for (int slot = 0; slot < slotCount && totalExtracted < amount; slot++) {
+                    if (next < count && candidates.getInt(next) == slot) {
+                        next++;
+                    } else if (slot != observed) {
+                        totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                    }
                 }
+            } finally {
+                readingIndex = wasReading;
             }
             return totalExtracted;
         }
@@ -578,7 +585,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         public void getAvailableStacks(KeyCounter out, boolean extractableOnly) {
             var handler = this.handler;
             var slots = handler.getSlots();
-            boolean buildIndex = slots >= INDEX_MIN_SLOTS;
+            boolean buildIndex = slots >= INDEX_MIN_SLOTS && !readingIndex;
             AEKeyObjectMap<AEItemKey, IntArrayList> target = null;
             if (buildIndex) {
                 target = this.rebuildSlots;
@@ -620,6 +627,8 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 this.indexValid = true;
             } else {
                 this.indexValid = false;
+                this.activeSlots = null;
+                this.rebuildSlots = null;
             }
         }
 
