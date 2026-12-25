@@ -86,6 +86,10 @@ public class Grid implements IGrid {
         this.services = GridServicesInternal.createServices(this);
     }
 
+    public int getSerialNumber() {
+        return serialNumber;
+    }
+
     int getPriority() {
         return this.priority;
     }

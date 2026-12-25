@@ -148,7 +148,7 @@ public abstract class AbstractPortableCell extends AEBasePoweredItem
             return false;
         }
 
-        if (inv.getAvailableStacks().isEmpty()) {
+        if (inv.getStatus() == CellState.EMPTY) {
             playerInventory.setItem(playerInventory.selected, ItemStack.EMPTY);
 
             var remainingEnergy = getAECurrentPower(stack);

@@ -52,10 +52,7 @@ class CondenserMEStorage implements MEStorage {
 
     @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
-        if (mode == Actionable.MODULATE) {
-            this.target.addPower(amount / what.getAmountPerOperation());
-        }
-        return amount;
+        return target.insertPower(amount, what.getAmountPerOperation(), mode == Actionable.SIMULATE);
     }
 
     @Override

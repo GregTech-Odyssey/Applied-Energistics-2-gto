@@ -18,6 +18,7 @@
 
 package appeng.client.gui.widgets;
 
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.SortDir;
 import appeng.api.config.SortOrder;
 import appeng.api.config.TypeFilter;
@@ -31,6 +32,10 @@ public interface ISortSource {
     ViewItems getSortDisplay();
 
     TypeFilter getTypeFilter();
+
+    default KeyTypeSelection getKeyTypeSelection() {
+        return KeyTypeSelection.fromTypeFilter(getTypeFilter());
+    }
 
     ISortSource DEFAULT = new ISortSource() {
 

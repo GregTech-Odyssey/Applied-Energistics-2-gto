@@ -18,7 +18,11 @@
 
 package appeng.me.cells;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+
+import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -60,6 +64,10 @@ public final class BasicCellInventory implements StorageCell {
     private short storedItems;
     private long storedItemCount;
     private AEKeyLongMap<AEKey> storedAmounts;
+    @Nullable
+    private List<CompoundTag> unresolvedKeys;
+    @Nullable
+    private LongArrayList unresolvedAmounts;
     private final ItemStack i;
     private final IBasicCellItem cellType;
     private final long maxItemsPerType; // max items per type, basically infinite unless there is a distribution card.
@@ -87,21 +95,14 @@ public final class BasicCellInventory implements StorageCell {
         this.keyType = cellType.getKeyType();
 
         // Updates the partition list and mode based on installed upgrades and the configured filter.
-        var builder = IPartitionList.builder();
-
         var upgrades = getUpgradesInventory();
         var config = getConfigInventory();
 
         boolean hasInverter = upgrades.isInstalled(AEItems.INVERTER_CARD);
         boolean isFuzzy = upgrades.isInstalled(AEItems.FUZZY_CARD);
-        if (isFuzzy) {
-            builder.fuzzyMode(getFuzzyMode());
-        }
-
-        builder.addAll(config.keySet());
 
         partitionListMode = (hasInverter ? IncludeExclude.BLACKLIST : IncludeExclude.WHITELIST);
-        partitionList = builder.build();
+        partitionList = config.createPartitionList(config.size(), isFuzzy ? getFuzzyMode() : null);
 
         // Check for equal distribution card.
         if (upgrades.isInstalled(AEItems.EQUAL_DISTRIBUTION_CARD)) {
@@ -183,7 +184,7 @@ public final class BasicCellInventory implements StorageCell {
 
     @Override
     public boolean canFitInsideCell() {
-        return cellType.storableInStorageCell() || getAvailableStacks().isEmpty();
+        return cellType.storableInStorageCell() || getStoredItemTypes() == 0;
     }
 
     private AEKeyLongMap<AEKey> getCellItems() {
@@ -204,7 +205,8 @@ public final class BasicCellInventory implements StorageCell {
         long itemCount = 0;
 
         // add new pretty stuff...
-        var amounts = new LongArrayList(storedAmounts.size());
+        int unresolvedCount = unresolvedAmounts == null ? 0 : unresolvedAmounts.size();
+        var amounts = new LongArrayList(storedAmounts.size() + unresolvedCount);
         var keys = new ListTag();
 
         for (var entry : this.storedAmounts) {
@@ -217,6 +219,15 @@ public final class BasicCellInventory implements StorageCell {
             }
         }
 
+        for (int i = 0; i < unresolvedCount; i++) {
+            long amount = unresolvedAmounts.getLong(i);
+            if (amount > 0) {
+                itemCount += amount;
+                keys.add(unresolvedKeys.get(i).copy());
+                amounts.add(amount);
+            }
+        }
+
         if (keys.isEmpty()) {
             getTag().remove(STACK_KEYS);
             getTag().remove(STACK_AMOUNTS);
@@ -225,7 +236,7 @@ public final class BasicCellInventory implements StorageCell {
             getTag().putLongArray(STACK_AMOUNTS, amounts.toArray(new long[0]));
         }
 
-        this.storedItems = (short) this.storedAmounts.size();
+        this.storedItems = (short) (this.storedAmounts.size() + unresolvedCount);
 
         this.storedItemCount = itemCount;
         if (itemCount == 0) {
@@ -249,10 +260,16 @@ public final class BasicCellInventory implements StorageCell {
     private void saveChanges() {
         this.changeVersionStale = true;
         // recalculate values
-        this.storedItems = (short) this.storedAmounts.size();
+        int unresolvedCount = unresolvedAmounts == null ? 0 : unresolvedAmounts.size();
+        this.storedItems = (short) (this.storedAmounts.size() + unresolvedCount);
         this.storedItemCount = 0;
         for (var storedAmount : this.storedAmounts.values()) {
             this.storedItemCount += storedAmount;
+        }
+        if (unresolvedAmounts != null) {
+            for (int idx = 0; idx < unresolvedAmounts.size(); idx++) {
+                this.storedItemCount += unresolvedAmounts.getLong(idx);
+            }
         }
 
         this.isPersisted = false;
@@ -266,22 +283,36 @@ public final class BasicCellInventory implements StorageCell {
 
     private void loadCellItems() {
         boolean corruptedTag = false;
+        unresolvedKeys = null;
+        unresolvedAmounts = null;
 
         var amounts = getTag().getLongArray(STACK_AMOUNTS);
         var tags = getTag().getList(STACK_KEYS, Tag.TAG_COMPOUND);
         if (amounts.length != tags.size()) {
+            corruptedTag = true;
             AELog.warn("Loading storage cell with mismatched amounts/tags: %d != %d",
                     amounts.length, tags.size());
         }
 
-        for (int i = 0; i < amounts.length; i++) {
+        int count = Math.min(amounts.length, tags.size());
+        for (int i = 0; i < count; i++) {
             var amount = amounts[i];
-            AEKey key = AEKey.fromTagGeneric(tags.getCompound(i));
-
-            if (amount <= 0 || key == null) {
+            if (amount <= 0) {
                 corruptedTag = true;
-            } else {
-                storedAmounts.put(key, amount);
+                continue;
+            }
+            var rawKey = tags.getCompound(i);
+            AEKey key = AEKey.fromTagGeneric(rawKey);
+            if (key == null) {
+                if (unresolvedKeys == null) {
+                    unresolvedKeys = new ArrayList<>();
+                    unresolvedAmounts = new LongArrayList();
+                }
+                unresolvedKeys.add(rawKey.copy());
+                unresolvedAmounts.add(amount);
+            } else if (storedAmounts.addTo(key, amount) > 0) {
+                // Different saved entries can resolve to the same key after a mod update.
+                corruptedTag = true;
             }
         }
 
@@ -405,6 +436,14 @@ public final class BasicCellInventory implements StorageCell {
             return 0;
         }
 
+        // A cell that cannot be nested must not be accepted by the void upgrade either.
+        if (what instanceof AEItemKey itemKey) {
+            var cellInv = StorageCells.getCellInventory(itemKey.toStack(), null);
+            if (cellInv != null && !cellInv.canFitInsideCell()) {
+                return 0;
+            }
+        }
+
         // Run regular insert logic and then apply void upgrade to the returned value.
         long inserted = innerInsert(what, amount, mode);
 
@@ -417,18 +456,41 @@ public final class BasicCellInventory implements StorageCell {
         return hasVoidUpgrade ? amount : inserted;
     }
 
+    /** Per-pickup accounting after the mount has checked filters, upgrades and item restrictions. */
+    public final class PickupSpace {
+        private final AEKeyLongMap<AEKey> added = new AEKeyLongMap<>(2);
+        private long remaining = getRemainingItemCount();
+        private long types = getTotalItemTypes() - getStoredItemTypes();
+        private long reserved;
+
+        public long reserve(AEItemKey key, long accepted, IActionSource source) {
+            // External cell implementations can replace insert and keep their own byte accounting.
+            // Probe their shared limit without reading or copying the cell's backing NBT.
+            if (storedAmounts == null) {
+                long count = reserved == 0 ? accepted
+                        : Math.max(0, insert(key, reserved + accepted, Actionable.SIMULATE, source) - reserved);
+                reserved += count;
+                return count;
+            }
+            long current = storedAmounts.getLong(key) + added.getLong(key);
+            if (hasVoidUpgrade && isPreformatted())
+                return accepted;
+            if (current == 0) {
+                long cost = (long) getBytesPerType() * keyType.getAmountPerByte();
+                if (types <= 0 || remaining <= cost)
+                    return 0;
+                types--;
+                remaining -= cost;
+            }
+            long count = Math.min(accepted, Math.clamp(remaining, 0, maxItemsPerType - current));
+            remaining -= count;
+            added.addTo(key, count);
+            return hasVoidUpgrade ? accepted : count;
+        }
+    }
+
     // Inner insert for items that pass the filter.
     private long innerInsert(AEKey what, long amount, Actionable mode) {
-        // Prevent non-empty storage cells from being recursively stored inside this cell
-        if (what instanceof AEItemKey itemKey) {
-            var stack = itemKey.toStack();
-
-            var cellInv = StorageCells.getCellInventory(stack, null);
-            if (cellInv != null && !cellInv.canFitInsideCell()) {
-                return 0;
-            }
-        }
-
         var currentAmount = this.getCellItems().getLong(what);
         long remainingItemCount = this.getRemainingItemCount();
 

@@ -20,7 +20,6 @@ package appeng.client.render.overlay;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Objects;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -48,29 +47,34 @@ public class OverlayManager {
 
     @SubscribeEvent
     public void renderWorldLastEvent(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS
+                || overlayHandlers.isEmpty()) {
             return;
         }
 
         Minecraft minecraft = Minecraft.getInstance();
         BufferSource buffer = minecraft.renderBuffers().bufferSource();
         PoseStack poseStack = event.getPoseStack();
+        boolean rendered = false;
 
         poseStack.pushPose();
 
         Vec3 projectedView = minecraft.gameRenderer.getMainCamera().getPosition();
         poseStack.translate(-projectedView.x, -projectedView.y, -projectedView.z);
 
-        for (OverlayRenderer handler : overlayHandlers.entrySet().stream()
-                .filter(e -> e.getKey().getLevel() == minecraft.level).map(Entry::getValue)
-                .toList()) {
-            handler.render(poseStack, buffer);
+        for (var entry : overlayHandlers.entrySet()) {
+            if (entry.getKey().getLevel() == minecraft.level) {
+                entry.getValue().render(poseStack, buffer);
+                rendered = true;
+            }
         }
 
         poseStack.popPose();
 
-        buffer.endBatch(OverlayRenderType.getBlockHilightFace());
-        buffer.endBatch(OverlayRenderType.getBlockHilightLine());
+        if (rendered) {
+            buffer.endBatch(OverlayRenderType.getBlockHilightFace());
+            buffer.endBatch(OverlayRenderType.getBlockHilightLine());
+        }
     }
 
     public OverlayRenderer showArea(IOverlayDataSource source) {

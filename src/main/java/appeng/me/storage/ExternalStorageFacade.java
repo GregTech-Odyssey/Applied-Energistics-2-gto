@@ -18,6 +18,8 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.*;
@@ -356,6 +358,41 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 return 0;
             }
             return storageHandler.extractExternal(itemKey, amount, mode);
+        }
+    }
+
+    // Only the ordinary Forge adapter inserts slot by slot. Direct handlers have their own routing.
+    @Nullable
+    static PickupSlots pickupSlots(MEStorage target) {
+        return target instanceof ItemHandlerFacade facade && !(facade instanceof ItemHandlerMEFacade)
+                ? new PickupSlots(facade.handler)
+                : null;
+    }
+
+    static final class PickupSlots {
+        private final IItemHandler handler;
+        private final Int2ObjectOpenHashMap<ItemStack> claimed = new Int2ObjectOpenHashMap<>(2);
+
+        private PickupSlots(IItemHandler handler) {
+            this.handler = handler;
+        }
+
+        int reserve(AEItemKey key, int amount) {
+            int remaining = amount;
+            var input = key.toStack(amount);
+            for (int slot = 0, size = handler.getSlots(); slot < size && remaining > 0; slot++) {
+                var previous = claimed.get(slot);
+                if (previous != null && !key.matches(previous))
+                    continue;
+                int used = previous == null ? 0 : previous.getCount();
+                input.setCount(Ints.saturatedCast((long) used + remaining));
+                int accepted = input.getCount() - handler.insertItem(slot, input, true).getCount();
+                if (accepted > used) {
+                    claimed.put(slot, input.copyWithCount(accepted));
+                    remaining -= accepted - used;
+                }
+            }
+            return amount - remaining;
         }
     }
 

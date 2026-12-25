@@ -27,6 +27,7 @@ import appeng.api.config.SchedulingMode;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.client.gui.style.ScreenStyle;
+import appeng.client.gui.widgets.KeyTypeSelectionButton;
 import appeng.client.gui.widgets.ServerSettingToggleButton;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.core.definitions.AEItems;
@@ -38,6 +39,7 @@ public class IOBusScreen extends UpgradeableScreen<IOBusMenu> {
     private final SettingToggleButton<FuzzyMode> fuzzyMode;
     private final SettingToggleButton<YesNo> craftMode;
     private final SettingToggleButton<SchedulingMode> schedulingMode;
+    private final KeyTypeSelectionButton keyTypesButton;
 
     public IOBusScreen(IOBusMenu menu, Inventory playerInventory, Component title,
             ScreenStyle style) {
@@ -62,6 +64,15 @@ public class IOBusScreen extends UpgradeableScreen<IOBusMenu> {
         } else {
             this.schedulingMode = null;
         }
+
+        if (menu.canConfigureKeyTypeSelection()) {
+            this.keyTypesButton = addToLeftToolbar(new KeyTypeSelectionButton(
+                    menu.getKeyTypeSelection(),
+                    menu::supportsKeyTypeForFilter,
+                    menu::setKeyTypeSelection));
+        } else {
+            this.keyTypesButton = null;
+        }
     }
 
     @Override
@@ -78,6 +89,9 @@ public class IOBusScreen extends UpgradeableScreen<IOBusMenu> {
         }
         if (this.schedulingMode != null) {
             this.schedulingMode.set(menu.getSchedulingMode());
+        }
+        if (this.keyTypesButton != null) {
+            this.keyTypesButton.set(menu.getKeyTypeSelection());
         }
     }
 

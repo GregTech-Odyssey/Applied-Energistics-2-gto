@@ -43,6 +43,7 @@ import net.minecraft.world.item.ItemStack;
 import de.mari_023.ae2wtlib.AE2wtlibSlotSemantics;
 
 import appeng.api.config.ActionItems;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.Setting;
 import appeng.api.config.Settings;
 import appeng.api.config.SortDir;
@@ -62,6 +63,7 @@ import appeng.client.gui.style.TerminalStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.ActionButton;
 import appeng.client.gui.widgets.ISortSource;
+import appeng.client.gui.widgets.KeyTypeSelectionButton;
 import appeng.client.gui.widgets.ScrollableUpgradesPanel;
 import appeng.client.gui.widgets.Scrollbar;
 import appeng.client.gui.widgets.SettingToggleButton;
@@ -106,7 +108,7 @@ public class MEStorageScreen<C extends MEStorageMenu>
     private final AETextField searchField;
     private int rows = 0;
     private SettingToggleButton<ViewItems> viewModeToggle;
-    private SettingToggleButton<TypeFilter> filterTypesToggle;
+    private KeyTypeSelectionButton filterTypesButton;
     private SettingToggleButton<SortOrder> sortByToggle;
     private final SettingToggleButton<SortDir> sortDirToggle;
     private final ToggleButton manualPinnedRowToggle;
@@ -219,9 +221,13 @@ public class MEStorageScreen<C extends MEStorageMenu>
         }
 
         if (this.menu.canConfigureTypeFilter()) {
-            this.filterTypesToggle = this.addToLeftToolbar(new SettingToggleButton<>(
-                    Settings.TYPE_FILTER, getTypeFilter(), this::toggleServerSetting));
-
+            this.filterTypesButton = this.addToLeftToolbar(new KeyTypeSelectionButton(
+                    getKeyTypeSelection(),
+                    type -> this.menu.supportsKeyTypeForFilter(type),
+                    selection -> {
+                        this.menu.setKeyTypeSelection(selection);
+                        this.repo.updateView();
+                    }));
         }
 
         this.addToLeftToolbar(this.sortDirToggle = new SettingToggleButton<>(
@@ -334,6 +340,13 @@ public class MEStorageScreen<C extends MEStorageMenu>
         repo.setPaused(hasShiftDown());
         manualPinnedRowToggle.setState(repo.isShowManualPinnedRow());
         freezeUpdatesToggle.setState(menu.isViewFrozen());
+        if (this.filterTypesButton != null) {
+            var selected = getKeyTypeSelection();
+            if (!selected.equals(this.filterTypesButton.getSelection())) {
+                this.filterTypesButton.set(selected);
+                this.repo.updateView();
+            }
+        }
         updateSearch();
 
         // Override the dialog title found in the screen JSON with the user-supplied name
@@ -672,6 +685,11 @@ public class MEStorageScreen<C extends MEStorageMenu>
     }
 
     @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        return this.menu.getKeyTypeSelection();
+    }
+
+    @Override
     public void onSettingChanged(IConfigManager manager, Setting<?> setting) {
         if (this.sortByToggle != null) {
             this.sortByToggle.set(getSortBy());
@@ -685,8 +703,8 @@ public class MEStorageScreen<C extends MEStorageMenu>
             this.viewModeToggle.set(getSortDisplay());
         }
 
-        if (this.filterTypesToggle != null) {
-            this.filterTypesToggle.set(getTypeFilter());
+        if (this.filterTypesButton != null) {
+            this.filterTypesButton.set(getKeyTypeSelection());
         }
 
         this.repo.updateView();

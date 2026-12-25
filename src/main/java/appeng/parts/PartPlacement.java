@@ -131,7 +131,7 @@ public class PartPlacement {
             Vec3 clickLocation) {
 
         // If a cable segment was clicked, try replacing that cable segment by the part
-        var replaceCablePlacement = tryReplaceCableSegment(level, partStack, pos, clickLocation);
+        var replaceCablePlacement = tryReplaceCableSegment(level, partStack, pos, side, clickLocation);
         if (replaceCablePlacement != null) {
             return replaceCablePlacement;
         }
@@ -142,10 +142,10 @@ public class PartPlacement {
 
         // If the part cannot be placed directly in the block, try the opposite side of
         // the adjacent block. This is somewhat similar to how torches are placed.
-        pos = pos.relative(side);
-        side = side.getOpposite();
-        if (canPlacePartOnBlock(player, level, partStack, pos, side)) {
-            return new Placement(pos, side);
+        var adjPos = pos.relative(side);
+        var adjSide = side.getOpposite();
+        if (canPlacePartOnBlock(player, level, partStack, adjPos, adjSide)) {
+            return new Placement(adjPos, adjSide);
         }
 
         // Can't place the part
@@ -154,7 +154,7 @@ public class PartPlacement {
 
     @Nullable
     private static Placement tryReplaceCableSegment(Level level, ItemStack partStack, BlockPos pos,
-            Vec3 clickLocation) {
+            Direction clickedFace, Vec3 clickLocation) {
         // Check if there exists a host with a cable in its center
         var host = PartHelper.getPartHost(level, pos);
         if (host == null) {
@@ -165,28 +165,39 @@ public class PartPlacement {
             return null;
         }
 
-        // Find hit side
-        Direction hitSide = null;
-
         var localClickLocation = clickLocation.subtract(pos.getX(), pos.getY(), pos.getZ());
-        sideLoop: for (var side : Direction.values()) {
-            List<AABB> boxes = new ArrayList<>();
-            var bch = new BusCollisionHelper(boxes, null, true);
-            cablePart.getBoxes(bch, boxSide -> boxSide == side);
+        // Check the clicked face first so overlapping boxes at cable junctions prefer the face the player aimed at.
+        if (hitsCableArm(cablePart, clickedFace, localClickLocation) && host.canAddPart(partStack, clickedFace)) {
+            return new Placement(pos, clickedFace);
+        }
 
-            for (var box : boxes) {
-                if (box.inflate(0.02).contains(localClickLocation)) {
-                    hitSide = side;
-                    break sideLoop;
-                }
+        Direction hitSide = null;
+        for (var side : Direction.values()) {
+            if (side == clickedFace) {
+                continue;
+            }
+            if (hitsCableArm(cablePart, side, localClickLocation)) {
+                hitSide = side;
+                break;
             }
         }
 
-        if (host.canAddPart(partStack, hitSide)) {
+        if (hitSide != null && host.canAddPart(partStack, hitSide)) {
             return new Placement(pos, hitSide);
-        } else {
-            return null;
         }
+        return null;
+    }
+
+    private static boolean hitsCableArm(CablePart cablePart, Direction side, Vec3 localClickLocation) {
+        List<AABB> boxes = new ArrayList<>();
+        var bch = new BusCollisionHelper(boxes, null, true);
+        cablePart.getBoxes(bch, boxSide -> boxSide == side);
+        for (var box : boxes) {
+            if (box.inflate(0.02).contains(localClickLocation)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

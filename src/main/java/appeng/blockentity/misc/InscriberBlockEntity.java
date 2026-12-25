@@ -32,6 +32,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -40,6 +41,7 @@ import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
 
 import appeng.api.config.Actionable;
+import appeng.api.config.InscriberInputCapacity;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.config.PowerUnits;
 import appeng.api.config.Setting;
@@ -73,6 +75,7 @@ import appeng.core.settings.TickRates;
 import appeng.recipes.handlers.InscriberProcessType;
 import appeng.recipes.handlers.InscriberRecipe;
 import appeng.util.ConfigManager;
+import appeng.util.SettingsFrom;
 import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.CombinedInternalInventory;
 import appeng.util.inv.FilteredInternalInventory;
@@ -153,7 +156,7 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         this.configManager = new ConfigManager(this::onConfigChanged);
         this.configManager.registerSetting(Settings.INSCRIBER_SEPARATE_SIDES, YesNo.NO);
         this.configManager.registerSetting(Settings.AUTO_EXPORT, YesNo.NO);
-        this.configManager.registerSetting(Settings.INSCRIBER_BUFFER_SIZE, YesNo.YES);
+        this.configManager.registerSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.MAX);
 
         var automationFilter = new AutomationFilter();
         this.topItemHandlerExtern = new FilteredInternalInventory(this.topItemHandler, automationFilter);
@@ -183,11 +186,31 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         super.loadTag(data);
         this.upgrades.readFromNBT(data, "upgrades");
         this.configManager.readFromNBT(data);
+        migrateInputCapacity(configManager, data);
 
         // Update stack tracker
         lastStacks.put(topItemHandler, topItemHandler.getStackInSlot(0));
         lastStacks.put(bottomItemHandler, bottomItemHandler.getStackInSlot(0));
         lastStacks.put(sideItemHandler, sideItemHandler.getStackInSlot(0));
+    }
+
+    @Override
+    public void importSettings(SettingsFrom mode, CompoundTag input, @Nullable Player player) {
+        super.importSettings(mode, input, player);
+        migrateInputCapacity(configManager, input);
+    }
+
+    private static void migrateInputCapacity(ConfigManager config, CompoundTag data) {
+        if (data.contains(Settings.INSCRIBER_INPUT_CAPACITY.getName())) {
+            return;
+        }
+        var legacy = data.getString(Settings.INSCRIBER_BUFFER_SIZE.getName());
+        for (var value : Settings.INSCRIBER_BUFFER_SIZE.getValues()) {
+            if (value.name().equals(legacy)) {
+                config.putSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.fromLegacyYesNo(value));
+                return;
+            }
+        }
     }
 
     @Override
@@ -302,8 +325,17 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
     private boolean hasCraftWork() {
         var task = this.getTask();
         if (task != null) {
-            // Only process if the result would fit.
-            return sideItemHandler.insertItem(1, task.getResultItem().copy(), true).isEmpty();
+            // Read-only probe against output slot 1 avoids allocating task.getResultItem().copy() every tick.
+            var result = task.getResultItem();
+            if (result.isEmpty()) {
+                return true;
+            }
+            var existing = sideItemHandler.getStackInSlot(1);
+            int limit = Math.min(result.getMaxStackSize(), sideItemHandler.getSlotLimit(1));
+            if (existing.isEmpty()) {
+                return result.getCount() <= limit && sideItemHandler.isItemValid(1, result);
+            }
+            return existing.getCount() + result.getCount() <= limit && ItemStack.isSameItemSameTags(existing, result);
         }
 
         this.setProcessingTime(0);
@@ -487,19 +519,18 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
             markForUpdate();
         }
 
-        if (setting == Settings.INSCRIBER_BUFFER_SIZE) {
-            if (configManager.getSetting(Settings.INSCRIBER_BUFFER_SIZE) == YesNo.YES) {
-                topItemHandler.setMaxStackSize(0, 64);
-                sideItemHandler.setMaxStackSize(0, 64);
-                bottomItemHandler.setMaxStackSize(0, 64);
-            } else {
-                topItemHandler.setMaxStackSize(0, 4);
-                sideItemHandler.setMaxStackSize(0, 4);
-                bottomItemHandler.setMaxStackSize(0, 4);
-            }
+        if (setting == Settings.INSCRIBER_INPUT_CAPACITY) {
+            applyInputCapacity(configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY));
         }
 
         saveChanges();
+    }
+
+    private void applyInputCapacity(InscriberInputCapacity capacity) {
+        int stackSize = capacity.getStackSize();
+        topItemHandler.setMaxStackSize(0, stackSize);
+        sideItemHandler.setMaxStackSize(0, stackSize);
+        bottomItemHandler.setMaxStackSize(0, stackSize);
     }
 
     public long getClientStart() {

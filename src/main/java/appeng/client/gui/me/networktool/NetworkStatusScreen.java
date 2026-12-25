@@ -62,13 +62,21 @@ public class NetworkStatusScreen extends AEBaseScreen<NetworkStatusMenu> {
         this.scrollbar = widgets.addScrollBar("scrollbar", Scrollbar.BIG);
 
         this.addToLeftToolbar(CommonButtons.togglePowerUnit());
+        updateNetworkTitle();
+    }
+
+    private void updateNetworkTitle() {
+        Component title = GuiText.NetworkDetails.text(status.getChannelsUsed());
+        if (status.getGridSerial() >= 0) {
+            title = title.copy().append(" #" + status.getGridSerial());
+        }
+        setTextContent("dialog_title", title);
     }
 
     @Override
     protected void updateBeforeRender() {
         super.updateBeforeRender();
 
-        setTextContent("dialog_title", GuiText.NetworkDetails.text(status.getChannelsUsed()));
         setTextContent("stored_power", GuiText.StoredPower.text(Platform.formatPower(status.getStoredPower(), false)));
         setTextContent("max_power", GuiText.MaxPower.text(Platform.formatPower(status.getMaxStoredPower(), false)));
         setTextContent("power_input_rate",
@@ -169,6 +177,7 @@ public class NetworkStatusScreen extends AEBaseScreen<NetworkStatusMenu> {
 
     public void processServerUpdate(NetworkStatus status) {
         this.status = status;
+        updateNetworkTitle();
         this.setScrollBar();
     }
 

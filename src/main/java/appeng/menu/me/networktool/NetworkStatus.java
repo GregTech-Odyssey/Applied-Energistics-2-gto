@@ -35,6 +35,7 @@ import appeng.api.networking.energy.IEnergyService;
 import appeng.api.networking.energy.IPassiveEnergyGenerator;
 import appeng.blockentity.misc.VibrationChamberBlockEntity;
 import appeng.client.gui.me.networktool.NetworkStatusScreen;
+import appeng.me.Grid;
 
 /**
  * Contains statistics about an ME network and the machines that form it.
@@ -49,6 +50,7 @@ public class NetworkStatus {
     private double maxStoredPower;
     private double channelPower;
     private int channelsUsed;
+    private int gridSerial = -1;
 
     private List<MachineGroup> groupedMachines = Collections.emptyList();
 
@@ -56,6 +58,9 @@ public class NetworkStatus {
         IEnergyService eg = grid.getEnergyService();
 
         NetworkStatus status = new NetworkStatus();
+        if (grid instanceof Grid concreteGrid) {
+            status.gridSerial = concreteGrid.getSerialNumber();
+        }
 
         status.averagePowerInjection = eg.getAvgPowerInjection();
         status.averagePowerUsage = eg.getAvgPowerUsage();
@@ -127,6 +132,10 @@ public class NetworkStatus {
         return channelsUsed;
     }
 
+    public int getGridSerial() {
+        return gridSerial;
+    }
+
     /**
      * @return Machines grouped by their UI representation.
      */
@@ -145,6 +154,7 @@ public class NetworkStatus {
         status.maxStoredPower = data.readDouble();
         status.channelPower = data.readDouble();
         status.channelsUsed = data.readVarInt();
+        status.gridSerial = data.readVarInt();
 
         int count = data.readVarInt();
         ImmutableList.Builder<MachineGroup> machines = ImmutableList.builder();
@@ -166,6 +176,7 @@ public class NetworkStatus {
         data.writeDouble(maxStoredPower);
         data.writeDouble(channelPower);
         data.writeVarInt(channelsUsed);
+        data.writeVarInt(gridSerial);
         data.writeVarInt(groupedMachines.size());
         for (MachineGroup machine : groupedMachines) {
             machine.write(data);

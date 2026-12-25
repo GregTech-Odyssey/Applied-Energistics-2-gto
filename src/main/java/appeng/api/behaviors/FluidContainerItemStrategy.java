@@ -49,7 +49,7 @@ class FluidContainerItemStrategy
         }
 
         int extracted = fluidHandler.drain(what.toStack(Ints.saturatedCast(amount)), mode.getFluidAction()).getAmount();
-        if (mode == Actionable.MODULATE) {
+        if (mode == Actionable.MODULATE && extracted > 0) {
             stack.shrink(1);
             context.addOverflow(fluidHandler.getContainer());
         }
@@ -66,7 +66,7 @@ class FluidContainerItemStrategy
         }
 
         int filled = fluidHandler.fill(what.toStack(Ints.saturatedCast(amount)), mode.getFluidAction());
-        if (mode == Actionable.MODULATE) {
+        if (mode == Actionable.MODULATE && filled > 0) {
             stack.shrink(1);
             context.addOverflow(fluidHandler.getContainer());
         }

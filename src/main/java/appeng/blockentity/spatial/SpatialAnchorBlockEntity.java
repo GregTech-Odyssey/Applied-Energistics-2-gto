@@ -18,11 +18,9 @@
 
 package appeng.blockentity.spatial;
 
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import com.google.common.collect.Multiset;
 
@@ -111,7 +109,12 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
         data.writeBoolean(this.isActive());
         data.writeBoolean(displayOverlay);
         if (this.displayOverlay) {
-            data.writeLongArray(chunks.stream().mapToLong(ChunkPos::toLong).toArray());
+            long[] packed = new long[chunks.size()];
+            int i = 0;
+            for (var chunk : chunks) {
+                packed[i++] = chunk.toLong();
+            }
+            data.writeLongArray(packed);
         }
     }
 
@@ -132,8 +135,10 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
         OverlayManager.getInstance().removeHandlers(this);
 
         if (this.displayOverlay) {
-            this.chunks.addAll(Arrays.stream(data.readLongArray(null)).mapToObj(ChunkPos::new)
-                    .collect(Collectors.toSet()));
+            long[] packed = data.readLongArray(null);
+            for (long pos : packed) {
+                this.chunks.add(new ChunkPos(pos));
+            }
             // Register it again to render the overlay
             OverlayManager.getInstance().showArea(this);
         }
@@ -174,7 +179,11 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
 
     public void chunkRemoved(GridChunkRemoved changed) {
         if (changed.getLevel() == this.getServerLevel()) {
-            this.release(changed.getChunkPos(), true);
+            var chunkPos = changed.getChunkPos();
+            this.releaseTicket(chunkPos);
+            if (this.chunks.remove(chunkPos)) {
+                this.onChunksChanged();
+            }
             // Need to wake up the anchor to potentially perform another cleanup
             this.wakeUp();
         }
@@ -192,8 +201,11 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
     @Override
     public void onSettingChanged(IConfigManager manager, Setting<?> setting) {
         if (setting == Settings.OVERLAY_MODE) {
-            this.displayOverlay = manager.getSetting(setting) == YesNo.YES;
-            this.markForUpdate();
+            boolean newDisplayOverlay = manager.getSetting(setting) == YesNo.YES;
+            if (newDisplayOverlay != this.displayOverlay) {
+                this.displayOverlay = newDisplayOverlay;
+                this.markForUpdate();
+            }
         }
         this.saveChanges();
     }
@@ -280,8 +292,9 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
      * Used to restore loaded chunks from {@link ForgeChunkManager}
      */
     public void registerChunk(ChunkPos chunkPos) {
-        this.chunks.add(chunkPos);
-        this.updatePowerConsumption();
+        if (this.chunks.add(chunkPos)) {
+            this.updatePowerConsumption();
+        }
     }
 
     private void updatePowerConsumption() {
@@ -305,30 +318,43 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
 
         Multiset<ChunkPos> requiredChunks = grid.getService(StatisticsService.class).getChunks()
                 .get(this.getServerLevel());
+        boolean changed = false;
 
-        // Release all chunks, which are no longer part of the network.s
+        // Release all chunks, which are no longer part of the network.
         for (Iterator<ChunkPos> iterator = chunks.iterator(); iterator.hasNext();) {
             ChunkPos chunkPos = iterator.next();
 
             if (!requiredChunks.contains(chunkPos)) {
-                this.release(chunkPos, false);
+                this.releaseTicket(chunkPos);
                 iterator.remove();
+                changed = true;
             }
         }
 
         // Force missing chunks
         for (ChunkPos chunkPos : requiredChunks) {
             if (!this.chunks.contains(chunkPos)) {
-                this.force(chunkPos);
+                changed |= this.forceInternal(chunkPos);
             }
         }
 
+        if (changed) {
+            this.onChunksChanged();
+        }
     }
 
     /**
      * Adds the chunk to the current loaded list.
      */
     private boolean force(ChunkPos chunkPos) {
+        boolean forced = forceInternal(chunkPos);
+        if (forced) {
+            this.onChunksChanged();
+        }
+        return forced;
+    }
+
+    private boolean forceInternal(ChunkPos chunkPos) {
         // Avoid loading chunks after the anchor is destroyed
         if (this.isRemoved()) {
             return false;
@@ -337,35 +363,31 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
         ServerLevel level = this.getServerLevel();
         boolean forced = ChunkLoadingService.getInstance().forceChunk(level, this.getBlockPos(), chunkPos, true);
 
-        if (forced) {
-            this.chunks.add(chunkPos);
-        }
-
-        this.updatePowerConsumption();
-        this.markForUpdate();
-
-        return forced;
+        return forced && this.chunks.add(chunkPos);
     }
 
-    private boolean release(ChunkPos chunkPos, boolean remove) {
-        ServerLevel level = this.getServerLevel();
-        boolean removed = ChunkLoadingService.getInstance().releaseChunk(level, this.getBlockPos(), chunkPos, true);
+    private void releaseTicket(ChunkPos chunkPos) {
+        ChunkLoadingService.getInstance().releaseChunk(this.getServerLevel(), this.getBlockPos(), chunkPos, true);
+    }
 
-        if (removed && remove) {
-            this.chunks.remove(chunkPos);
-        }
-
+    private void onChunksChanged() {
         this.updatePowerConsumption();
-        this.markForUpdate();
-
-        return removed;
+        if (this.displayOverlay) {
+            this.markForUpdate();
+        }
     }
 
     void releaseAll() {
+        if (this.chunks.isEmpty()) {
+            return;
+        }
         for (ChunkPos chunk : this.chunks) {
-            this.release(chunk, false);
+            this.releaseTicket(chunk);
         }
         this.chunks.clear();
+        if (!isRemoved()) {
+            this.onChunksChanged();
+        }
     }
 
     private ServerLevel getServerLevel() {
@@ -382,11 +404,14 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
         // Temporarily load an area after a spatial transfer until the network is constructed and cleanup is performed.
         int d = SPATIAL_TRANSFER_TEMPORARY_CHUNK_RANGE;
         ChunkPos center = new ChunkPos(this.getBlockPos());
+        boolean changed = false;
         for (int x = center.x - d; x <= center.x + d; x++) {
             for (int z = center.z - d; z <= center.z + d; z++) {
-                this.force(new ChunkPos(x, z));
+                changed |= this.forceInternal(new ChunkPos(x, z));
             }
         }
-
+        if (changed) {
+            this.onChunksChanged();
+        }
     }
 }

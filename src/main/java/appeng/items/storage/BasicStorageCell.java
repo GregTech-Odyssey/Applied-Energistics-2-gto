@@ -165,8 +165,7 @@ public class BasicStorageCell extends AEBaseItem implements IBasicCellItem, AETo
             final Inventory playerInventory = player.getInventory();
             var inv = StorageCells.getCellInventory(stack, null);
             if (inv != null && playerInventory.getSelected() == stack) {
-                var list = inv.getAvailableStacks();
-                if (list.isEmpty()) {
+                if (inv.getStatus() == CellState.EMPTY) {
                     playerInventory.setItem(playerInventory.selected, ItemStack.EMPTY);
 
                     // drop core

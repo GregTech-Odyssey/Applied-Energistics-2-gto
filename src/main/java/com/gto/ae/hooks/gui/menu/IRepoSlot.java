@@ -120,10 +120,13 @@ public interface IRepoSlot {
         }
 
         // Is there an emptying action? If so, send it to the server
-        if (mouseButton == 1 && clickType == ClickType.PICKUP && !menu.getCarried().isEmpty()) {
+        if (mouseButton == 1 && !menu.getCarried().isEmpty()
+                && (clickType == ClickType.PICKUP || clickType == ClickType.QUICK_MOVE)) {
             var emptyingAction = ContainerItemStrategies.getEmptyingAction(menu.getCarried());
             if (emptyingAction != null && menu.isKeyVisible(emptyingAction.what())) {
-                menu.handleInteraction(-1, InventoryAction.EMPTY_ITEM);
+                menu.handleInteraction(-1,
+                        clickType == ClickType.QUICK_MOVE ? InventoryAction.EMPTY_ITEM_ALL
+                                : InventoryAction.EMPTY_ITEM);
                 return;
             }
         }

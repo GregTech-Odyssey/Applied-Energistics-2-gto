@@ -21,8 +21,12 @@ package appeng.menu.implementations;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.MenuType;
 
+import appeng.api.config.IKeyTypeSelectionHost;
+import appeng.api.config.KeyTypeSelection;
+import appeng.api.stacks.AEKeyType;
 import appeng.client.gui.implementations.IOBusScreen;
 import appeng.core.definitions.AEItems;
+import appeng.menu.guisync.GuiSync;
 import appeng.parts.automation.ExportBusPart;
 import appeng.parts.automation.IOBusPart;
 import appeng.parts.automation.ImportBusPart;
@@ -32,7 +36,7 @@ import appeng.parts.automation.ImportBusPart;
  *
  * @see IOBusScreen
  */
-public class IOBusMenu extends UpgradeableMenu<IOBusPart> {
+public class IOBusMenu extends UpgradeableMenu<IOBusPart> implements IKeyTypeSelectionHost {
 
     public static final MenuType<IOBusMenu> EXPORT_TYPE = MenuTypeBuilder
             .create(IOBusMenu::new, ExportBusPart.class)
@@ -41,6 +45,9 @@ public class IOBusMenu extends UpgradeableMenu<IOBusPart> {
     public static final MenuType<IOBusMenu> IMPORT_TYPE = MenuTypeBuilder
             .create(IOBusMenu::new, ImportBusPart.class)
             .build("import_bus");
+
+    @GuiSync(7)
+    public KeyTypeSelection keyTypeSelection = KeyTypeSelection.ALL;
 
     public IOBusMenu(MenuType<?> menuType, int id, Inventory ip, IOBusPart host) {
         super(menuType, id, ip, host);
@@ -56,5 +63,41 @@ public class IOBusMenu extends UpgradeableMenu<IOBusPart> {
         final int upgrades = getUpgrades().getInstalledUpgrades(AEItems.CAPACITY_CARD);
 
         return upgrades > idx;
+    }
+
+    @Override
+    protected void standardDetectAndSendChanges() {
+        if (isServerSide() && getHost() instanceof ImportBusPart importBus) {
+            this.keyTypeSelection = importBus.getKeyTypeSelection();
+        }
+        super.standardDetectAndSendChanges();
+    }
+
+    @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        if (isServerSide() && getHost() instanceof ImportBusPart importBus) {
+            return importBus.getKeyTypeSelection();
+        }
+        return keyTypeSelection;
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        this.keyTypeSelection = selection;
+        if (isServerSide() && getHost() instanceof ImportBusPart importBus) {
+            importBus.setKeyTypeSelection(selection);
+        }
+    }
+
+    @Override
+    public boolean canConfigureKeyTypeSelection() {
+        return getHost() instanceof ImportBusPart;
+    }
+
+    @Override
+    public boolean supportsKeyTypeForFilter(AEKeyType<?> type) {
+        return getHost() instanceof ImportBusPart importBus
+                ? importBus.supportsKeyTypeForFilter(type)
+                : IKeyTypeSelectionHost.super.supportsKeyTypeForFilter(type);
     }
 }

@@ -40,6 +40,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
 
 import appeng.api.ids.AETags;
 import appeng.api.implementations.items.IFacadeItem;
@@ -54,6 +55,7 @@ import appeng.items.AEBaseItem;
 public class FacadeItem extends AEBaseItem implements IFacadeItem {
 
     private static final String NBT_ITEM_ID = "item";
+    public static final String NBT_STATE_PROPS = "props";
 
     public FacadeItem(Item.Properties properties) {
         super(properties);
@@ -229,7 +231,25 @@ public class FacadeItem extends AEBaseItem implements IFacadeItem {
             return Blocks.GLASS.defaultBlockState();
         }
 
-        return block.defaultBlockState();
+        BlockState state = block.defaultBlockState();
+        CompoundTag nbt = is.getTag();
+        if (nbt != null && nbt.contains(NBT_STATE_PROPS, Tag.TAG_COMPOUND)) {
+            var props = nbt.getCompound(NBT_STATE_PROPS);
+            var definition = block.getStateDefinition();
+            for (String key : props.getAllKeys()) {
+                Property<?> property = definition.getProperty(key);
+                if (property != null) {
+                    state = applyProperty(state, property, props.getString(key));
+                }
+            }
+        }
+        return state;
+    }
+
+    private static <T extends Comparable<T>> BlockState applyProperty(BlockState state, Property<T> property,
+            String valueName) {
+        var parsed = property.getValue(valueName);
+        return parsed.isPresent() ? state.setValue(property, parsed.get()) : state;
     }
 
     public ItemStack createFromID(int id) {

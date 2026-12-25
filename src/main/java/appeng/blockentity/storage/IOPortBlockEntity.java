@@ -70,6 +70,7 @@ import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.CombinedInternalInventory;
 import appeng.util.inv.FilteredInternalInventory;
 import appeng.util.inv.filter.AEItemFilters;
+import appeng.util.inv.filter.IAEItemFilter;
 
 public class IOPortBlockEntity extends AENetworkInvBlockEntity
         implements IUpgradeableObject, IConfigurableObject, IGridTickable {
@@ -83,8 +84,19 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
     private final InternalInventory combinedInventory = new CombinedInternalInventory(this.inputCells,
             this.outputCells);
 
-    private final InternalInventory inputCellsExt = new FilteredInternalInventory(this.inputCells,
-            AEItemFilters.INSERT_ONLY);
+    private static final IAEItemFilter INPUT_CELL_FILTER = new IAEItemFilter() {
+        @Override
+        public boolean allowInsert(InternalInventory inv, int slot, ItemStack stack) {
+            return StorageCells.isCellHandled(stack);
+        }
+
+        @Override
+        public boolean allowExtract(InternalInventory inv, int slot, int amount) {
+            return false;
+        }
+    };
+
+    private final InternalInventory inputCellsExt = new FilteredInternalInventory(this.inputCells, INPUT_CELL_FILTER);
     private final InternalInventory outputCellsExt = new FilteredInternalInventory(this.outputCells,
             AEItemFilters.EXTRACT_ONLY);
 
