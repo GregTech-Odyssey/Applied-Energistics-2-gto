@@ -20,6 +20,7 @@ package appeng.me.storage;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.ObjLongConsumer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -28,6 +29,7 @@ import net.minecraft.network.chat.Component;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
@@ -38,6 +40,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.*;
 import appeng.api.storage.MEStorage;
 import appeng.core.localization.GuiText;
+import appeng.me.service.helpers.CraftingServiceStorage;
 
 /**
  * Manages all available {@link MEStorage} on the network.
@@ -47,6 +50,12 @@ public final class NetworkStorage implements MEStorage {
     // This flag prevents both concurrent modifications of the mounted storage while
     // they're being iterated, and recursive extract/insert/list operations.
     private boolean mountsInUse;
+    private boolean acceptingReceipts;
+    private long pendingOutputs;
+    private long reservedByParent;
+    private long claimedByCpus;
+    private final ObjectArrayList<ObjLongConsumer<AEKey>> craftingReceipts = new ObjectArrayList<>(0);
+    private final LongArrayList pendingAmounts = new LongArrayList(0);
     private boolean getInUse;
     private boolean scanningType;
     private static int typeScanDepth;
@@ -446,6 +455,22 @@ public final class NetworkStorage implements MEStorage {
         return rootResult;
     }
 
+    /**
+     * During a crafting mount's insert, reserve credit for outputs that still need to reach storage. The CPU must only
+     * count the part accepted by later mounts, in reservation order. Modulating inserts deliver receipts synchronously
+     * after releasing this network's mounts, so a finishing CPU can return its remaining items.
+     */
+    public void confirmCraftingOnStorage(long amount, ObjLongConsumer<AEKey> receipt, Actionable mode) {
+        if (!acceptingReceipts) {
+            return;
+        }
+        pendingOutputs += amount;
+        if (mode == Actionable.MODULATE) {
+            craftingReceipts.add(receipt);
+            pendingAmounts.add(amount);
+        }
+    }
+
     @Override
     public long insert(AEKey what, long amount, Actionable type, IActionSource src) {
         if (what == null || mountsInUse) {
@@ -454,6 +479,13 @@ public final class NetworkStorage implements MEStorage {
         var storages = getTypeMounts(what.getType()).storages;
         var size = storages.length;
         var remaining = amount;
+        // A receipt can insert again. Keep its reservations separate from those of the forwarding bus.
+        long parentReservation = reservedByParent;
+        reservedByParent = 0;
+        long reserved = parentReservation;
+        int firstReceipt = craftingReceipts.size();
+        long stillOwed;
+        long stored = 0;
         this.mountsInUse = true;
         try {
             for (var i = 0; i < size && remaining > 0; i++) {
@@ -461,11 +493,63 @@ public final class NetworkStorage implements MEStorage {
                 if (isQueuedForRemoval(inv)) {
                     continue;
                 }
-                remaining -= inv.insert(what, remaining, type, src);
+                if (inv instanceof CraftingServiceStorage) {
+                    if (remaining > reserved) {
+                        acceptingReceipts = true;
+                        remaining -= inv.insert(what, remaining - reserved, type, src);
+                        acceptingReceipts = false;
+                        reserved += pendingOutputs;
+                    }
+                    continue;
+                }
+                if (reserved == 0) {
+                    remaining -= inv.insert(what, remaining, type, src);
+                    continue;
+                }
+                // A bus can switch to a subnet before it remounts. Only its current target may claim the unreserved
+                // part.
+                var child = unwrapNetwork(inv);
+                long accepted;
+                if (child != null && !child.mountsInUse) {
+                    child.reservedByParent = reserved;
+                    try {
+                        accepted = inv.insert(what, remaining, type, src);
+                        reserved -= Math.min(reserved, accepted - child.claimedByCpus);
+                    } finally {
+                        child.reservedByParent = 0;
+                        child.claimedByCpus = 0;
+                    }
+                } else {
+                    accepted = inv.insert(what, remaining, type, src);
+                    reserved -= Math.min(reserved, accepted);
+                }
+                remaining -= accepted;
             }
+            stillOwed = Math.max(0, reserved - pendingOutputs);
+            stored = pendingOutputs - reserved;
         } finally {
+            acceptingReceipts = false;
+            pendingOutputs = 0;
             this.mountsInUse = false;
-            flushQueuedOperations();
+            // Nested inserts append their own receipts and truncate only their slice on return.
+            int end = craftingReceipts.size();
+            try {
+                flushQueuedOperations();
+                for (int i = firstReceipt; stored > 0 && i < end; i++) {
+                    long credited = Math.min(stored, pendingAmounts.getLong(i));
+                    craftingReceipts.get(i).accept(what, credited);
+                    stored -= credited;
+                }
+            } finally {
+                if (end > firstReceipt) {
+                    craftingReceipts.size(firstReceipt);
+                    pendingAmounts.size(firstReceipt);
+                }
+            }
+        }
+        if (parentReservation > 0) {
+            // Publish only after callbacks so a nested transfer cannot overwrite the outer result.
+            claimedByCpus = amount - remaining - (parentReservation - stillOwed);
         }
         return amount - remaining;
     }

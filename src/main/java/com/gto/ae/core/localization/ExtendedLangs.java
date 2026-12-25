@@ -194,7 +194,19 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     TerminalFreezeUpdatesOn("终端内容已冻结，仅在放入或取出物品时更新（点击以取消冻结）",
             "Terminal content is frozen and only updates when items are inserted or extracted (click to unfreeze)"),
     TerminalFreezeUpdatesOff("冻结终端内容，使其不随ME网络的变化而更新",
-            "Freeze the terminal content so that it no longer updates with changes in the ME network"),;
+            "Freeze the terminal content so that it no longer updates with changes in the ME network"),
+    PatternFilterDuplicates("仅显示重复样板", "Show duplicate patterns only"),
+    PatternFilterDuplicatesDesc("高亮并筛选主产物重复的样板", "Highlight and filter patterns with duplicate primary outputs"),
+    PatternFilterInvalid("仅显示失效样板", "Show invalid patterns only"),
+    PatternFilterInvalidDesc("筛选无法解码的失效样板", "Filter patterns that failed to decode"),
+    PatternBatchMove("批量移动样板", "Batch move patterns"),
+    PatternBatchMoveUnavailable("批量移动需要服务端支持槽位版本，请更新 AE2 并重新打开终端",
+            "Batch moves require slot revisions. Update AE2 on the server and reopen the terminal."),
+    PatternBatchMoveRejected("样板已变化或版本不兼容，请重新选择并确认双方 AE2 版本一致",
+            "Patterns changed or versions differ. Reselect patterns and check that both sides use the same AE2 version."),
+    PatternBatchMoveLimit("一次最多选择 %s 张样板", "Select up to %s patterns at a time."),
+    PatternBatchMoveDesc("左键选样板（Shift 全选该供应器），点击目标供应器空槽批量移动",
+            "Left-click patterns to select (Shift-click selects provider), click an empty target slot to move"),;
 
     private final String enText;
     private final String cnText;

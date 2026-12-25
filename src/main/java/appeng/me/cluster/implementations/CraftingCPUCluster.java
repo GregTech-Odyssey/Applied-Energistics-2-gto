@@ -208,7 +208,7 @@ public final class CraftingCPUCluster implements IAECluster, ICraftingCPU {
 
     @Override
     public boolean isBusy() {
-        return craftingLogic.hasJob();
+        return craftingLogic.hasJob() || !craftingLogic.getInventory().list.isEmpty();
     }
 
     @Nullable

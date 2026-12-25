@@ -302,8 +302,7 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
     private boolean hasCraftWork() {
         var task = this.getTask();
         if (task != null) {
-            // Only process if the result would fit.
-            return sideItemHandler.insertItem(1, task.getResultItem().copy(), true).isEmpty();
+            return sideItemHandler.insertItem(1, task.getResultItem(), true).isEmpty();
         }
 
         this.setProcessingTime(0);
