@@ -47,6 +47,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -600,6 +601,10 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             int inventorySize,
             Int2ObjectMap<ItemStack> slots, int revision) {
         gto$hasRevisions = revision != 0;
+        if (!gto$hasRevisions) {
+            gto$batchMoveMode = false;
+            gto$clearSelection();
+        }
         var record = new PatternContainerRecord(inventoryId, inventorySize, sortBy, group);
         var previous = this.byId.put(inventoryId, record);
         if (previous != null) {
@@ -819,8 +824,11 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     private void gto$updateSlots(PatternContainerRecord record, Int2ObjectMap<ItemStack> slots, int revision) {
-        for (var entry : slots.int2ObjectEntrySet()) {
+        for (var it = Int2ObjectMaps.fastIterator(slots); it.hasNext();) {
+            var entry = it.next();
             int slot = entry.getIntKey();
+            if (slot < 0 || slot >= record.revisions.length)
+                continue;
             var stack = entry.getValue();
             record.revisions[slot] = revision;
             gto$deselectSlot(record.getServerId(), slot);

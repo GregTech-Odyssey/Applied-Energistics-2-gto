@@ -142,27 +142,47 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             return;
         var sb = new StringBuilder(count * 16 + 24);
         sb.append(targetInventoryId).append(';');
+        int headerLength = sb.length();
         for (int i = 0; i < count; i++) {
             if (srcInventoryIds[i] == targetInventoryId)
                 continue;
-            if (sb.charAt(sb.length() - 1) != ';') {
+            if (sb.length() > headerLength) {
                 sb.append(',');
             }
             sb.append(srcInventoryIds[i]).append(':').append(srcSlots[i]).append(':').append(revisions[i]);
         }
-        sendClientAction(ACTION_BATCH_MOVE, sb.toString());
+        if (sb.length() > headerLength)
+            sendClientAction(ACTION_BATCH_MOVE, sb.toString());
     }
 
-    private static void restoreSlot(InternalInventory inventory, int slot, ItemStack stack, Object container) {
+    private static boolean restoreSlot(InternalInventory inventory, int slot, ItemStack expected, ItemStack stack,
+            PatternContainer container) {
+        var current = inventory.getStackInSlot(slot);
+        if (ItemStack.matches(current, stack))
+            return true;
+        if (!ItemStack.matches(current, expected)) {
+            AELog.warn("Skipping changed slot %d in container %s during pattern rollback", slot, container);
+            return false;
+        }
         try {
             if (inventory instanceof BatchInventory batch) {
-                batch.stagePattern(slot, stack);
+                batch.stagePattern(slot, stack.copy());
             } else {
-                inventory.setItemDirect(slot, stack);
+                inventory.setItemDirect(slot, stack.copy());
             }
         } catch (RuntimeException failure) {
-            if (!ItemStack.matches(inventory.getStackInSlot(slot), stack)) {
-                AELog.warn("Failed to restore slot %d in container %s with stack %s", slot, container, stack);
+            AELog.warn("Failed to restore slot %d in container %s with stack %s", slot, container, stack);
+            AELog.warn(failure);
+        }
+        return ItemStack.matches(inventory.getStackInSlot(slot), stack);
+    }
+
+    private static void commitPattern(ContainerTracker tracker, int slot) {
+        if (tracker.server instanceof BatchInventory batch) {
+            try {
+                batch.commitPattern(slot);
+            } catch (RuntimeException failure) {
+                AELog.warn("Failed to commit pattern slot %d in container %s", slot, tracker.container);
                 AELog.warn(failure);
             }
         }
@@ -204,8 +224,10 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         var srcStacks = new ObjectArrayList<ItemStack>();
         int cursor = sep + 1;
         while (true) {
-            if (srcSlots.size() == MAX_BATCH_MOVE_COUNT)
+            if (srcSlots.size() == MAX_BATCH_MOVE_COUNT) {
+                rejectBatchMove();
                 return;
+            }
             int comma = payload.indexOf(',', cursor);
             int end = comma == -1 ? payload.length() : comma;
             int colon = payload.indexOf(':', cursor);
@@ -230,7 +252,8 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             }
             var src = this.byId.get(srcId);
             if (src == null || src.server == target.server || src.container.getGrid() != grid
-                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size()) {
+                    || !isVisible(src.container) || slot < 0 || slot >= src.server.size()
+                    || slot >= src.revisions.length) {
                 rejectBatchMove();
                 return;
             }
@@ -274,6 +297,18 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         var filter = new PatternSlotFilter();
         var reservedTargetSlots = new IntArrayList(moveCount);
         int targetSize = targetInv.size();
+        if (outputs != null) {
+            for (int slot = 0; slot < targetSize; slot++) {
+                var existing = targetInv.getStackInSlot(slot);
+                if (existing.isEmpty())
+                    continue;
+                var pattern = PatternDetailsHelper.decodePattern(existing, level, false);
+                if (pattern != null && outputs.containKey(pattern.getPrimaryOutput().what())) {
+                    rejectBatchMove();
+                    return;
+                }
+            }
+        }
         for (int i = 0; i < moveCount; i++) {
             var stack = srcStacks.get(i);
             int foundSlot = -1;
@@ -305,56 +340,48 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                     throw new IllegalStateException("Pattern source changed during move");
                 }
                 clearedSources++;
-                try {
-                    if (source instanceof BatchInventory batch) {
-                        batch.stagePattern(slot, ItemStack.EMPTY);
-                    } else if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
-                        throw new IllegalStateException("Pattern extraction failed");
-                    }
-                } catch (RuntimeException failure) {
-                    if (ItemStack.matches(source.getStackInSlot(slot), stack))
-                        clearedSources--;
-                    throw failure;
+                if (source instanceof BatchInventory batch) {
+                    batch.stagePattern(slot, ItemStack.EMPTY);
+                } else if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
+                    throw new IllegalStateException("Pattern extraction failed");
                 }
                 int dstSlot = reservedTargetSlots.getInt(i);
                 if (!targetInv.getStackInSlot(dstSlot).isEmpty()) {
                     throw new IllegalStateException("Pattern destination changed during move");
                 }
                 writtenTargets++;
-                try {
-                    if (targetInv instanceof BatchInventory batch) {
-                        batch.stagePattern(dstSlot, stack);
-                    } else if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
-                        throw new IllegalStateException("Pattern insertion failed");
-                    }
-                } catch (RuntimeException failure) {
-                    if (targetInv.getStackInSlot(dstSlot).isEmpty())
-                        writtenTargets--;
-                    throw failure;
+                if (targetInv instanceof BatchInventory batch) {
+                    batch.stagePattern(dstSlot, stack.copy());
+                } else if (!targetInv.insertItem(dstSlot, stack.copy(), false).isEmpty()) {
+                    throw new IllegalStateException("Pattern insertion failed");
                 }
             }
         } catch (RuntimeException t) {
-            for (int i = writtenTargets - 1; i >= 0; i--) {
-                restoreSlot(targetInv, reservedTargetSlots.getInt(i), ItemStack.EMPTY, target.container);
-            }
             for (int i = clearedSources - 1; i >= 0; i--) {
                 var source = srcTrackers.get(i);
-                restoreSlot(source.server, srcSlots.getInt(i), srcStacks.get(i), source.container);
+                var stack = srcStacks.get(i);
+                int dstSlot = reservedTargetSlots.getInt(i);
+                if (i < writtenTargets && !restoreSlot(targetInv, dstSlot, stack, ItemStack.EMPTY, target.container)
+                        && ItemStack.matches(targetInv.getStackInSlot(dstSlot), stack)) {
+                    // The pattern is still in the destination. Restoring it as well would duplicate it.
+                    continue;
+                }
+                if (!restoreSlot(source.server, srcSlots.getInt(i), ItemStack.EMPTY, stack, source.container)) {
+                    getPlayer().getInventory().placeItemBackInInventory(stack);
+                }
             }
-            AELog.warn("Rolled back batch pattern move to container %s", target.container);
+            AELog.warn("Failed batch pattern move to container %s", target.container);
             AELog.warn(t);
+            updatePatterns = true;
+            broadcastPatternChange();
             rejectBatchMove();
             return;
         }
 
         // Machine callbacks may refund inputs or clear pending output and cannot be rolled back.
         for (int i = 0; i < moveCount; i++) {
-            if (srcTrackers.get(i).server instanceof BatchInventory batch) {
-                batch.commitPattern(srcSlots.getInt(i));
-            }
-            if (targetInv instanceof BatchInventory batch) {
-                batch.commitPattern(reservedTargetSlots.getInt(i));
-            }
+            commitPattern(srcTrackers.get(i), srcSlots.getInt(i));
+            commitPattern(target, reservedTargetSlots.getInt(i));
         }
         updatePatterns = true;
         broadcastPatternChange();
@@ -479,7 +506,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             }
 
             var t = this.diList.get(container);
-            if (t == null || !t.group.equals(container.getTerminalGroup())) {
+            if (t == null || t.server.size() != t.revisions.length || !t.group.equals(container.getTerminalGroup())) {
                 state.forceFullUpdate = true;
             }
 
@@ -649,7 +676,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             this.server = patterns;
             this.client = new AppEngInternalInventory(this.server.size());
             this.inventoryRevision = patterns instanceof BatchInventory batch ? batch.getRevision() : 0;
-            this.revisions = new int[this.server.size()];
+            this.revisions = new int[client.size()];
             this.group = group;
             this.sortBy = container.getTerminalSortOrder();
         }
