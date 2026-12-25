@@ -457,7 +457,8 @@ public final class NetworkStorage implements MEStorage {
 
     /**
      * During a crafting mount's insert, reserve credit for outputs that still need to reach storage. The CPU must only
-     * count the part accepted by later mounts, in reservation order.
+     * count the part accepted by later mounts, in reservation order. Modulating inserts deliver receipts synchronously
+     * after releasing this network's mounts, so a finishing CPU can return its remaining items.
      */
     public void confirmCraftingOnStorage(long amount, ObjLongConsumer<AEKey> receipt, Actionable mode) {
         if (!acceptingReceipts) {
@@ -478,7 +479,13 @@ public final class NetworkStorage implements MEStorage {
         var storages = getTypeMounts(what.getType()).storages;
         var size = storages.length;
         var remaining = amount;
-        long reserved = reservedByParent;
+        // A receipt can insert again. Keep its reservations separate from those of the forwarding bus.
+        long parentReservation = reservedByParent;
+        reservedByParent = 0;
+        long reserved = parentReservation;
+        int firstReceipt = craftingReceipts.size();
+        long stillOwed;
+        long stored = 0;
         this.mountsInUse = true;
         try {
             for (var i = 0; i < size && remaining > 0; i++) {
@@ -518,27 +525,31 @@ public final class NetworkStorage implements MEStorage {
                 }
                 remaining -= accepted;
             }
-            if (reservedByParent > 0) {
-                long stillOwed = Math.max(0, reserved - pendingOutputs);
-                claimedByCpus = amount - remaining - (reservedByParent - stillOwed);
-            }
-            if (!craftingReceipts.isEmpty()) {
-                long stored = pendingOutputs - reserved;
-                for (int i = 0; stored > 0 && i < craftingReceipts.size(); i++) {
+            stillOwed = Math.max(0, reserved - pendingOutputs);
+            stored = pendingOutputs - reserved;
+        } finally {
+            acceptingReceipts = false;
+            pendingOutputs = 0;
+            this.mountsInUse = false;
+            // Nested inserts append their own receipts and truncate only their slice on return.
+            int end = craftingReceipts.size();
+            try {
+                flushQueuedOperations();
+                for (int i = firstReceipt; stored > 0 && i < end; i++) {
                     long credited = Math.min(stored, pendingAmounts.getLong(i));
                     craftingReceipts.get(i).accept(what, credited);
                     stored -= credited;
                 }
+            } finally {
+                if (end > firstReceipt) {
+                    craftingReceipts.size(firstReceipt);
+                    pendingAmounts.size(firstReceipt);
+                }
             }
-        } finally {
-            acceptingReceipts = false;
-            pendingOutputs = 0;
-            if (!craftingReceipts.isEmpty()) {
-                craftingReceipts.clear();
-                pendingAmounts.clear();
-            }
-            this.mountsInUse = false;
-            flushQueuedOperations();
+        }
+        if (parentReservation > 0) {
+            // Publish only after callbacks so a nested transfer cannot overwrite the outer result.
+            claimedByCpus = amount - remaining - (parentReservation - stillOwed);
         }
         return amount - remaining;
     }
