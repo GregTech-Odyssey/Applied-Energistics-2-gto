@@ -73,7 +73,15 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
     /**
      * Per-slot bounded cache for isItemValid(...) results (including NBT keys).
      */
-    private final SlotValidCache[] isValidCache = new SlotValidCache[CRAFTING_GRID_SLOTS];
+    private final SlotValidCache[] isValidCache = createSlotValidCaches();
+
+    private static SlotValidCache[] createSlotValidCaches() {
+        var caches = new SlotValidCache[CRAFTING_GRID_SLOTS];
+        for (int i = 0; i < caches.length; i++) {
+            caches[i] = new SlotValidCache();
+        }
+        return caches;
+    }
 
     public AECraftingPattern(AEItemKey definition, Level level) {
         this.definition = definition;
@@ -269,19 +277,13 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         }
 
         var cache = isValidCache[slot];
-        if (cache != null) {
-            var hit = cache.forLevel(level);
-            if (hit != null && hit.key == key) {
-                return hit.valid;
-            }
+        var hit = cache.forLevel(level);
+        if (hit != null && hit.key == key) {
+            return hit.valid;
         }
 
-        // Mutable maps and the shared crafting frame are only accessed under the frame lock.
+        // The mutable result map and shared crafting frame are protected by the same lock.
         synchronized (testFrame) {
-            cache = isValidCache[slot];
-            if (cache == null) {
-                cache = isValidCache[slot] = new SlotValidCache();
-            }
             var results = cache.forLevel(level);
             if (results != null) {
                 if (results.key == key)
