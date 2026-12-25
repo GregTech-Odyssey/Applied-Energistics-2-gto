@@ -546,7 +546,7 @@ public class PatternProviderLogic implements InternalInventoryHost, ICraftingPro
     }
 
     private boolean hasWorkToDo() {
-        return !sendList.isEmpty() || !returnInv.isEmpty();
+        return !sendList.isEmpty() || returnInv.hasResolvedStacks();
     }
 
     private boolean doWork() {

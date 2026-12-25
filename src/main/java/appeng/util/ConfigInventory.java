@@ -111,11 +111,6 @@ public class ConfigInventory extends GenericStackInv {
         return key;
     }
 
-    @Override
-    public boolean isEmpty() {
-        return super.isEmpty() && !hasUnresolvedStacks();
-    }
-
     public Set<AEKey> keySet() {
         var result = new AEKeySet<>();
         for (int i = 0; i < stacks.length; i++) {

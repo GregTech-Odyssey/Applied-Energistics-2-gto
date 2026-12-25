@@ -179,7 +179,11 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
 
     public void chunkRemoved(GridChunkRemoved changed) {
         if (changed.getLevel() == this.getServerLevel()) {
-            this.release(changed.getChunkPos(), true);
+            var chunkPos = changed.getChunkPos();
+            this.releaseTicket(chunkPos);
+            if (this.chunks.remove(chunkPos)) {
+                this.onChunksChanged();
+            }
             // Need to wake up the anchor to potentially perform another cleanup
             this.wakeUp();
         }
@@ -321,7 +325,7 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
             ChunkPos chunkPos = iterator.next();
 
             if (!requiredChunks.contains(chunkPos)) {
-                this.releaseInternal(chunkPos, false);
+                this.releaseTicket(chunkPos);
                 iterator.remove();
                 changed = true;
             }
@@ -362,23 +366,8 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
         return forced && this.chunks.add(chunkPos);
     }
 
-    private boolean release(ChunkPos chunkPos, boolean remove) {
-        boolean removed = releaseInternal(chunkPos, remove);
-        if (removed) {
-            this.onChunksChanged();
-        }
-        return removed;
-    }
-
-    private boolean releaseInternal(ChunkPos chunkPos, boolean remove) {
-        ServerLevel level = this.getServerLevel();
-        boolean removed = ChunkLoadingService.getInstance().releaseChunk(level, this.getBlockPos(), chunkPos, true);
-
-        if (removed && remove) {
-            this.chunks.remove(chunkPos);
-        }
-
-        return removed;
+    private void releaseTicket(ChunkPos chunkPos) {
+        ChunkLoadingService.getInstance().releaseChunk(this.getServerLevel(), this.getBlockPos(), chunkPos, true);
     }
 
     private void onChunksChanged() {
@@ -393,7 +382,7 @@ public class SpatialAnchorBlockEntity extends AENetworkBlockEntity
             return;
         }
         for (ChunkPos chunk : this.chunks) {
-            this.releaseInternal(chunk, false);
+            this.releaseTicket(chunk);
         }
         this.chunks.clear();
         if (!isRemoved()) {

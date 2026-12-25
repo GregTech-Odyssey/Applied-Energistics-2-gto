@@ -106,7 +106,10 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
         this.storedPower = 0;
         super.loadTag(data);
         this.storedPower = data.getDouble("storedPower");
-        this.cm.readFromNBT(data);
+        if (!this.cm.readFromNBT(data) && !output.isEmpty()) {
+            // A partial load keeps the current mode without invoking onOutputChanged.
+            fillOutput(storedPower);
+        }
     }
 
     public double getStorage() {

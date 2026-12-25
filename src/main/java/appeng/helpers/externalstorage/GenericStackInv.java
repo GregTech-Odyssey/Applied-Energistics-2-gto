@@ -104,12 +104,16 @@ public class GenericStackInv implements GenericInternalInventory {
     }
 
     public boolean isEmpty() {
+        return !hasResolvedStacks() && !hasUnresolvedStacks();
+    }
+
+    public boolean hasResolvedStacks() {
         for (var stack : stacks) {
             if (stack != null) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     @Override
@@ -313,15 +317,7 @@ public class GenericStackInv implements GenericInternalInventory {
     }
 
     public void writeToChildTag(CompoundTag tag, String name) {
-        boolean isEmpty = true;
-        for (int i = 0; i < stacks.length; i++) {
-            if (stacks[i] != null || (unresolvedTags != null && unresolvedTags[i] != null)) {
-                isEmpty = false;
-                break;
-            }
-        }
-
-        if (!isEmpty) {
+        if (!isEmpty()) {
             tag.put(name, writeToTag());
         } else {
             tag.remove(name);

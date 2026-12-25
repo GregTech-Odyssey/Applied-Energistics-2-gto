@@ -205,7 +205,8 @@ public final class BasicCellInventory implements StorageCell {
         long itemCount = 0;
 
         // add new pretty stuff...
-        var amounts = new LongArrayList(storedAmounts.size());
+        int unresolvedCount = unresolvedAmounts == null ? 0 : unresolvedAmounts.size();
+        var amounts = new LongArrayList(storedAmounts.size() + unresolvedCount);
         var keys = new ListTag();
 
         for (var entry : this.storedAmounts) {
@@ -218,16 +219,12 @@ public final class BasicCellInventory implements StorageCell {
             }
         }
 
-        int unresolvedCount = 0;
-        if (unresolvedKeys != null && unresolvedAmounts != null) {
-            unresolvedCount = Math.min(unresolvedKeys.size(), unresolvedAmounts.size());
-            for (int i = 0; i < unresolvedCount; i++) {
-                long amount = unresolvedAmounts.getLong(i);
-                if (amount > 0) {
-                    itemCount += amount;
-                    keys.add(unresolvedKeys.get(i).copy());
-                    amounts.add(amount);
-                }
+        for (int i = 0; i < unresolvedCount; i++) {
+            long amount = unresolvedAmounts.getLong(i);
+            if (amount > 0) {
+                itemCount += amount;
+                keys.add(unresolvedKeys.get(i).copy());
+                amounts.add(amount);
             }
         }
 
@@ -292,6 +289,7 @@ public final class BasicCellInventory implements StorageCell {
         var amounts = getTag().getLongArray(STACK_AMOUNTS);
         var tags = getTag().getList(STACK_KEYS, Tag.TAG_COMPOUND);
         if (amounts.length != tags.size()) {
+            corruptedTag = true;
             AELog.warn("Loading storage cell with mismatched amounts/tags: %d != %d",
                     amounts.length, tags.size());
         }
