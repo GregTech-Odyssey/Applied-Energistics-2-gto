@@ -53,6 +53,8 @@ public class WirelessTerminalMenuHost extends ItemMenuHost
         implements IPortableTerminal, IActionHost, IKeyTypeSelectionHost {
 
     private final WirelessTerminalItem terminal;
+    @Nullable
+    private KeyTypeSelection keyTypeSelection;
     private final BiConsumer<Player, ISubMenu> returnToMainMenu;
     private IGrid targetGrid;
     private IStorageService sg;
@@ -119,12 +121,17 @@ public class WirelessTerminalMenuHost extends ItemMenuHost
 
     @Override
     public KeyTypeSelection getKeyTypeSelection() {
-        return KeyTypeSelection.readFromNBT(getItemStack().getOrCreateTag());
+        if (keyTypeSelection == null) {
+            var tag = getItemStack().getTag();
+            keyTypeSelection = tag == null ? KeyTypeSelection.ALL : KeyTypeSelection.readFromNBT(tag);
+        }
+        return keyTypeSelection;
     }
 
     @Override
     public void setKeyTypeSelection(KeyTypeSelection selection) {
         var tag = getItemStack().getOrCreateTag();
+        this.keyTypeSelection = selection;
         selection.writeToNBT(tag);
         tag.putString(Settings.TYPE_FILTER.getName(), selection.toTypeFilter().name());
     }

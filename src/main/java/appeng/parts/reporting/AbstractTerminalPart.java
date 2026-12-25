@@ -110,12 +110,7 @@ public abstract class AbstractTerminalPart extends AbstractDisplayPart
     public void setKeyTypeSelection(KeyTypeSelection selection) {
         if (!this.keyTypeSelection.equals(selection)) {
             this.keyTypeSelection = selection;
-            var nextFilter = selection.toTypeFilter();
-            var prevFilter = this.cm.getSetting(Settings.TYPE_FILTER);
-            this.cm.putSetting(Settings.TYPE_FILTER, nextFilter);
-            if (prevFilter == nextFilter) {
-                this.saveChanges();
-            }
+            this.cm.putSetting(Settings.TYPE_FILTER, selection.toTypeFilter());
         }
     }
 

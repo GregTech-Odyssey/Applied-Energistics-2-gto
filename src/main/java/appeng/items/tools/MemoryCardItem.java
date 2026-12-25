@@ -126,8 +126,15 @@ public class MemoryCardItem extends AEBaseItem implements IMemoryCard, DyeableLe
         if (exportFrom instanceof IConfigurableObject configurableObject) {
             var config = configurableObject.getConfigManager();
             config.writeToNBT(output);
-            if (exportFrom instanceof IKeyTypeSelectionHost host && config.hasSetting(Settings.TYPE_FILTER)) {
-                host.getKeyTypeSelection().writeToNBT(output);
+            if (exportFrom instanceof IKeyTypeSelectionHost host && host.canConfigureKeyTypeSelection()) {
+                var selection = host.getKeyTypeSelection();
+                if (selection.isAll()) {
+                    var all = new CompoundTag();
+                    all.putBoolean(KeyTypeSelection.NBT_ALL, true);
+                    output.put(KeyTypeSelection.NBT_KEY, all);
+                } else {
+                    selection.writeToNBT(output);
+                }
             }
             exported.add(SettingsCategory.SETTINGS);
         }
@@ -160,10 +167,10 @@ public class MemoryCardItem extends AEBaseItem implements IMemoryCard, DyeableLe
             if (config.readFromNBT(input)) {
                 imported.add(SettingsCategory.SETTINGS);
             }
-            if (importTo instanceof IKeyTypeSelectionHost host && config.hasSetting(Settings.TYPE_FILTER)
+            if (importTo instanceof IKeyTypeSelectionHost host && host.canConfigureKeyTypeSelection()
                     && (input.contains(KeyTypeSelection.NBT_KEY, Tag.TAG_COMPOUND)
                             || input.contains(Settings.TYPE_FILTER.getName(), Tag.TAG_STRING))) {
-                host.setKeyTypeSelection(KeyTypeSelection.readFromNBT(input));
+                host.setKeyTypeSelection(KeyTypeSelection.readFromNBT(input).filter(host::supportsKeyTypeForFilter));
                 imported.add(SettingsCategory.SETTINGS);
             }
         }

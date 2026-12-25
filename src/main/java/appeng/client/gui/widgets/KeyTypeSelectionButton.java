@@ -1,6 +1,5 @@
 package appeng.client.gui.widgets;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -11,6 +10,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.TypeFilter;
@@ -30,6 +31,7 @@ public final class KeyTypeSelectionButton extends IconButton {
     private final Predicate<AEKeyType<?>> filter;
     private final Consumer<KeyTypeSelection> onChange;
     private KeyTypeSelection selection;
+    private @Nullable ObjectArrayList<Component> tooltipLines;
 
     public KeyTypeSelectionButton(KeyTypeSelection initial, Predicate<AEKeyType<?>> filter,
             Consumer<KeyTypeSelection> onChange) {
@@ -40,7 +42,10 @@ public final class KeyTypeSelectionButton extends IconButton {
     }
 
     public void set(KeyTypeSelection selection) {
-        this.selection = selection;
+        if (!this.selection.equals(selection)) {
+            this.selection = selection;
+            tooltipLines = null;
+        }
     }
 
     public KeyTypeSelection getSelection() {
@@ -52,21 +57,30 @@ public final class KeyTypeSelectionButton extends IconButton {
         var mc = Minecraft.getInstance();
         Screen current = mc.screen;
         if (current instanceof AEBaseScreen<?> aeScreen && aeScreen.isHandlingRightClick()) {
-            TypeFilter next = switch (selection.toTypeFilter()) {
-                case ALL -> TypeFilter.ITEMS;
-                case ITEMS -> TypeFilter.FLUIDS;
-                case FLUIDS -> TypeFilter.ALL;
-            };
-            selection = KeyTypeSelection.fromTypeFilter(next);
-            onChange.accept(selection);
+            var next = nextPreset(selection, filter);
+            if (!selection.equals(next)) {
+                set(next);
+                onChange.accept(next);
+            }
             return;
         }
         if (current != null) {
-            mc.pushGuiLayer(new KeyTypeSelectionScreen(current, selection, filter, next -> {
-                this.selection = next;
+            mc.pushGuiLayer(new KeyTypeSelectionScreen(selection, filter, next -> {
+                set(next);
                 this.onChange.accept(next);
             }));
         }
+    }
+
+    static KeyTypeSelection nextPreset(KeyTypeSelection selection, Predicate<AEKeyType<?>> filter) {
+        var current = selection.toTypeFilter();
+        if (current == TypeFilter.ALL && filter.test(AEKeyTypes.ITEMS)) {
+            return KeyTypeSelection.of(AEKeyTypes.ITEMS);
+        }
+        if (current != TypeFilter.FLUIDS && filter.test(AEKeyTypes.FLUIDS)) {
+            return KeyTypeSelection.of(AEKeyTypes.FLUIDS);
+        }
+        return KeyTypeSelection.ALL;
     }
 
     @Override
@@ -80,7 +94,10 @@ public final class KeyTypeSelectionButton extends IconButton {
 
     @Override
     public List<Component> getTooltipMessage() {
-        var lines = new ArrayList<Component>();
+        if (tooltipLines != null) {
+            return tooltipLines;
+        }
+        var lines = new ObjectArrayList<Component>();
         lines.add(ButtonToolTips.TypeFilter.text());
         for (AEKeyType<?> type : AEKeyTypes.getAll()) {
             if (!filter.test(type)) {
@@ -92,6 +109,7 @@ public final class KeyTypeSelectionButton extends IconButton {
                     .withStyle(included ? ChatFormatting.GREEN : ChatFormatting.DARK_GRAY));
         }
         lines.add(ExtendedLangs.KeyTypeFilterHint.text().withStyle(ChatFormatting.GRAY));
+        tooltipLines = lines;
         return lines;
     }
 }

@@ -406,12 +406,7 @@ public class ChestBlockEntity extends AENetworkPowerBlockEntity
     public void setKeyTypeSelection(KeyTypeSelection selection) {
         if (!this.keyTypeSelection.equals(selection)) {
             this.keyTypeSelection = selection;
-            var nextFilter = selection.toTypeFilter();
-            var prevFilter = this.config.getSetting(Settings.TYPE_FILTER);
-            this.config.putSetting(Settings.TYPE_FILTER, nextFilter);
-            if (prevFilter == nextFilter) {
-                this.saveChanges();
-            }
+            this.config.putSetting(Settings.TYPE_FILTER, selection.toTypeFilter());
         }
     }
 

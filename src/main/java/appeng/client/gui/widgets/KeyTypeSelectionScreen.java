@@ -1,7 +1,5 @@
 package appeng.client.gui.widgets;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -11,6 +9,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 import appeng.api.config.KeyTypeSelection;
 import appeng.api.stacks.AEKeyType;
@@ -30,21 +30,20 @@ public final class KeyTypeSelectionScreen extends Screen {
     private static final int FOOTER_HEIGHT = 28;
     private static final int PADDING = 10;
 
-    private final Screen parent;
     private final Predicate<AEKeyType<?>> filter;
     private final Consumer<KeyTypeSelection> onChange;
-    private final List<AEKeyType<?>> availableTypes = new ArrayList<>();
-    private final List<Button> typeButtons = new ArrayList<>();
+    private final ObjectArrayList<AEKeyType<?>> availableTypes = new ObjectArrayList<>();
+    private final ObjectArrayList<Button> typeButtons = new ObjectArrayList<>();
+    private int firstRow;
     private KeyTypeSelection selection;
 
     private int panelX;
     private int panelY;
     private int panelHeight;
 
-    public KeyTypeSelectionScreen(Screen parent, KeyTypeSelection initial,
+    public KeyTypeSelectionScreen(KeyTypeSelection initial,
             Predicate<AEKeyType<?>> filter, Consumer<KeyTypeSelection> onChange) {
         super(ButtonToolTips.TypeFilter.text());
-        this.parent = parent;
         this.selection = initial;
         this.filter = filter;
         this.onChange = onChange;
@@ -58,14 +57,24 @@ public final class KeyTypeSelectionScreen extends Screen {
     @Override
     protected void init() {
         typeButtons.clear();
-        int rows = Math.max(1, availableTypes.size());
+        int maxRows = Math.max(1, (height - HEADER_HEIGHT - FOOTER_HEIGHT - PADDING - 2) / ROW_HEIGHT);
+        int rows = Math.clamp(availableTypes.size(), 1, maxRows);
+        firstRow = Math.min(firstRow, Math.max(0, availableTypes.size() - rows));
         panelHeight = HEADER_HEIGHT + rows * ROW_HEIGHT + FOOTER_HEIGHT + PADDING;
         panelX = (width - PANEL_WIDTH) / 2;
         panelY = (height - panelHeight) / 2;
 
         int y = panelY + HEADER_HEIGHT;
-        for (var type : availableTypes) {
-            var button = Button.builder(formatTypeLabel(type), btn -> applySelection(selection.toggle(type)))
+        if (availableTypes.size() > rows) {
+            addRenderableWidget(Button.builder(Component.literal("▲"), btn -> scroll(-rows))
+                    .bounds(panelX + 3, panelY + 3, 18, 18).build());
+            addRenderableWidget(Button.builder(Component.literal("▼"), btn -> scroll(rows))
+                    .bounds(panelX + PANEL_WIDTH - 21, panelY + 3, 18, 18).build());
+        }
+        for (int i = 0; i < rows && i < availableTypes.size(); i++) {
+            int row = i;
+            var button = Button.builder(formatTypeLabel(availableTypes.get(firstRow + row)),
+                    btn -> applySelection(selection.toggle(availableTypes.get(firstRow + row)).filter(filter)))
                     .bounds(panelX + PADDING, y, PANEL_WIDTH - PADDING * 2, 18)
                     .build();
             typeButtons.add(button);
@@ -75,8 +84,9 @@ public final class KeyTypeSelectionScreen extends Screen {
 
         int buttonY = panelY + panelHeight - FOOTER_HEIGHT + 2;
         int buttonWidth = (PANEL_WIDTH - PADDING * 2 - 8) / 3;
-        addRenderableWidget(Button.builder(ExtendedLangs.KeyTypeFilterAll.text(), btn -> applyAll())
-                .bounds(panelX + PADDING, buttonY, buttonWidth, 18).build());
+        addRenderableWidget(
+                Button.builder(ExtendedLangs.KeyTypeFilterAll.text(), btn -> applySelection(KeyTypeSelection.ALL))
+                        .bounds(panelX + PADDING, buttonY, buttonWidth, 18).build());
         addRenderableWidget(
                 Button.builder(ExtendedLangs.KeyTypeFilterNone.text(), btn -> applySelection(KeyTypeSelection.EMPTY))
                         .bounds(panelX + PADDING + buttonWidth + 4, buttonY, buttonWidth, 18).build());
@@ -91,27 +101,34 @@ public final class KeyTypeSelectionScreen extends Screen {
                 .withStyle(included ? ChatFormatting.GREEN : ChatFormatting.GRAY);
     }
 
-    private void applyAll() {
-        var next = KeyTypeSelection.ALL;
-        for (AEKeyType<?> type : AEKeyTypes.getAll()) {
-            if (!filter.test(type) && !selection.includes(type)) {
-                next = next.with(type, false);
-            }
+    private void scroll(int delta) {
+        firstRow = Math.clamp(firstRow + delta, 0, availableTypes.size() - typeButtons.size());
+        updateLabels();
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (availableTypes.size() > typeButtons.size() && delta != 0) {
+            scroll(delta > 0 ? -1 : 1);
+            return true;
         }
-        applySelection(next);
+        return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
     private void applySelection(KeyTypeSelection next) {
         selection = next;
-        for (int i = 0; i < availableTypes.size() && i < typeButtons.size(); i++) {
-            typeButtons.get(i).setMessage(formatTypeLabel(availableTypes.get(i)));
-        }
+        updateLabels();
         onChange.accept(selection);
+    }
+
+    private void updateLabels() {
+        for (int i = 0; i < typeButtons.size(); i++) {
+            typeButtons.get(i).setMessage(formatTypeLabel(availableTypes.get(firstRow + i)));
+        }
     }
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        parent.render(guiGraphics, -1, -1, partialTick);
         guiGraphics.fill(0, 0, width, height, 0x80000000);
         boolean dark = LightDarkMode.current() == LightDarkMode.DARK_MODE;
         int borderColor = dark ? 0xFF555555 : 0xFF3A3A3A;

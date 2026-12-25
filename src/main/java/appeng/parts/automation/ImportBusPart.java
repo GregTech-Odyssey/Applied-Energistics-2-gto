@@ -28,6 +28,7 @@ import net.minecraft.world.inventory.MenuType;
 import appeng.api.behaviors.StackImportStrategy;
 import appeng.api.config.IKeyTypeSelectionHost;
 import appeng.api.config.KeyTypeSelection;
+import appeng.api.config.Settings;
 import appeng.api.networking.IGrid;
 import appeng.api.parts.IPartCollisionHelper;
 import appeng.api.parts.IPartItem;
@@ -82,13 +83,18 @@ public class ImportBusPart extends IOBusPart implements IKeyTypeSelectionHost {
     @Override
     public void importSettings(SettingsFrom mode, CompoundTag input, @Nullable Player player) {
         super.importSettings(mode, input, player);
-        setKeyTypeSelection(KeyTypeSelection.readFromNBT(input));
+        // Older same-part cards and dismantled buses omitted the all-types preset.
+        if (!input.contains(KeyTypeSelection.NBT_KEY) && !input.contains(Settings.TYPE_FILTER.getName())) {
+            setKeyTypeSelection(KeyTypeSelection.ALL);
+        }
     }
 
     @Override
     public void exportSettings(SettingsFrom mode, CompoundTag output) {
         super.exportSettings(mode, output);
-        keyTypeSelection.writeToNBT(output);
+        if (mode == SettingsFrom.DISMANTLE_ITEM) {
+            keyTypeSelection.writeToNBT(output);
+        }
     }
 
     @Override

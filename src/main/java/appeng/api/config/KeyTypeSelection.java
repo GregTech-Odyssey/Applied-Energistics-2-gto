@@ -3,6 +3,7 @@ package appeng.api.config;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -101,6 +102,28 @@ public final class KeyTypeSelection implements PacketWritable {
 
     public boolean includes(AEKeyType<?> type) {
         return enabled == null || enabled.contains(type);
+    }
+
+    /**
+     * Restricts explicit selections to supported types, preserving missing ids and the dynamic all-types preset.
+     */
+    public KeyTypeSelection filter(Predicate<AEKeyType<?>> supported) {
+        if (enabled == null || enabled.isEmpty()) {
+            return this;
+        }
+        ReferenceOpenHashSet<AEKeyType<?>> filtered = null;
+        for (var type : enabled) {
+            if (!supported.test(type)) {
+                if (filtered == null) {
+                    filtered = enabled.clone();
+                }
+                filtered.remove(type);
+            }
+        }
+        if (filtered == null) {
+            return this;
+        }
+        return filtered.isEmpty() && unresolvedIds == null ? EMPTY : new KeyTypeSelection(filtered, unresolvedIds);
     }
 
     public KeyTypeSelection with(AEKeyType<?> type, boolean selected) {
