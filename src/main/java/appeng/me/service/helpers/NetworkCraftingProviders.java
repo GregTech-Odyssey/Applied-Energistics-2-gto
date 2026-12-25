@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterators;
 
 import org.jetbrains.annotations.Nullable;
@@ -217,7 +218,7 @@ public class NetworkCraftingProviders {
         private static final Comparator<PatternInfo> PRIORITY_DESC = (a, b) -> Integer.compare(b.state.priority,
                 a.state.priority);
 
-        private final Set<PatternInfo> patterns = new OpenCacheHashSet<>();
+        private final OpenCacheHashSet<PatternInfo> patterns = new OpenCacheHashSet<>();
         private volatile List<IPatternDetails> sortedPatterns = Collections.emptyList();
 
         private synchronized void add(PatternInfo info) {
@@ -246,14 +247,14 @@ public class NetworkCraftingProviders {
             var sorted = new ObjectArrayList<PatternInfo>(patterns);
             sorted.sort(PRIORITY_DESC);
             var seen = new OpenCacheHashSet<IPatternDetails>(sorted.size());
-            var result = new ObjectArrayList<IPatternDetails>(sorted.size());
+            var result = ImmutableList.<IPatternDetails>builderWithExpectedSize(sorted.size());
             for (int i = 0; i < sorted.size(); i++) {
                 var pattern = sorted.get(i).pattern;
                 if (seen.add(pattern)) {
                     result.add(pattern);
                 }
             }
-            return sortedPatterns = List.copyOf(result);
+            return sortedPatterns = result.build();
         }
 
         private List<IPatternDetails> getSortedPatterns() {
