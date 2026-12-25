@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.google.common.collect.Sets;
 import com.google.common.primitives.Ints;
@@ -39,6 +40,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 
+import dev.emi.emi.api.recipe.EmiPlayerInventory;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 import appeng.api.behaviors.ContainerItemStrategies;
@@ -177,6 +179,9 @@ public class MEStorageMenu extends AEBaseMenu
      */
     @Nullable
     private IClientRepo clientRepo;
+
+    @Nullable
+    private AtomicReference<EmiPlayerInventory> emiInventory;
 
     /**
      * The last set of craftables sent to the client.
@@ -813,7 +818,16 @@ public class MEStorageMenu extends AEBaseMenu
         return clientRepo;
     }
 
+    // Created on the client thread. The refresh worker only receives the result holder, never the menu.
+    public final AtomicReference<EmiPlayerInventory> getEmiInventory() {
+        if (emiInventory == null) {
+            emiInventory = new AtomicReference<>();
+        }
+        return emiInventory;
+    }
+
     public void setClientRepo(@Nullable IClientRepo clientRepo) {
+        emiInventory = null;
         this.clientRepo = clientRepo;
     }
 
