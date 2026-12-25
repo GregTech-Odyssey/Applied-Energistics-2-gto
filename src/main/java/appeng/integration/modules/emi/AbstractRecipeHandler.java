@@ -95,23 +95,29 @@ public abstract class AbstractRecipeHandler<T extends AEBaseMenu> implements Sta
         var local = target.get();
 
         if (refreshInProgress.compareAndSet(false, true)) {
-            List<EmiStack> preCollected = new ObjectArrayList<>();
-            preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_HOTBAR));
-            preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_INVENTORY));
-            addToEmiInventory(screen, preCollected);
-            var repo = menu.getClientRepo();
-            var entries = repo == null ? ImmutableSet.<GridInventoryEntry>of()
-                    : ImmutableSet.copyOf(repo.getAllEntries());
-            executorService.submit(() -> {
-                try {
-                    preCollected.addAll(InventoryUtils.getExistingStacks(entries));
-                    target.set(new EmiPlayerInventory(preCollected));
-                } catch (Exception e) {
-                    e.printStackTrace();
-                } finally {
-                    refreshInProgress.set(false);
-                }
-            });
+            try {
+                List<EmiStack> preCollected = new ObjectArrayList<>();
+                preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_HOTBAR));
+                preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_INVENTORY));
+                addToEmiInventory(screen, preCollected);
+                var repo = menu.getClientRepo();
+                var entries = repo == null ? ImmutableSet.<GridInventoryEntry>of()
+                        : ImmutableSet.copyOf(repo.getAllEntries());
+                executorService.submit(() -> {
+                    try {
+                        preCollected.addAll(InventoryUtils.getExistingStacks(entries));
+                        target.set(new EmiPlayerInventory(preCollected));
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    } finally {
+                        refreshInProgress.set(false);
+                    }
+                });
+            } catch (RuntimeException | Error failure) {
+                // No worker owns the refresh flag if collection or submission failed.
+                refreshInProgress.set(false);
+                throw failure;
+            }
         }
 
         if (local != null) {
