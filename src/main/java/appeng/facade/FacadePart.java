@@ -18,14 +18,13 @@
 
 package appeng.facade;
 
-import java.util.ArrayList;
 import java.util.Objects;
+
+import com.google.common.collect.Iterables;
 
 import net.minecraft.Util;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -38,27 +37,33 @@ import appeng.api.implementations.items.IFacadeItem;
 import appeng.api.parts.IFacadePart;
 import appeng.api.parts.IPartCollisionHelper;
 import appeng.api.parts.PartHelper;
+import appeng.hooks.BlockAttackHook;
 import appeng.items.parts.FacadeItem;
 import appeng.util.InteractionUtil;
 
 import com.gto.ae.core.localization.ExtendedLangs;
 
 public class FacadePart implements IFacadePart {
-    private static final String NBT_SELECTED_PROP = "selectedProp";
-
     private final ItemStack facade;
     private final Direction side;
+    // Synced facades are replaced as a whole. Only server-side edits change this state in place.
+    private BlockState blockState;
+    private int selectedProperty;
 
     public FacadePart(ItemStack facade, Direction side) {
         Objects.requireNonNull(side, "side");
         Objects.requireNonNull(facade, "facade");
-        this.facade = facade.copy();
-        this.facade.setCount(1);
+        this.facade = facade.copyWithCount(1);
+        // Older facades stored the editing cursor on the dropped item.
+        this.facade.removeTagKey("selectedProp");
         this.side = side;
+        this.blockState = this.facade.getItem() instanceof IFacadeItem item
+                ? item.getTextureBlockState(this.facade)
+                : Blocks.GLASS.defaultBlockState();
     }
 
     public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
-        if (event.getHand() != InteractionHand.MAIN_HAND) {
+        if (event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START) {
             return;
         }
         var player = event.getEntity();
@@ -81,39 +86,30 @@ public class FacadePart implements IFacadePart {
             return;
         }
         BlockState state = facadePart.getBlockState();
-        var properties = new ArrayList<Property<?>>(state.getProperties());
+        var properties = state.getProperties();
         if (properties.isEmpty()) {
             return;
         }
         event.setCanceled(true);
         if (level.isClientSide()) {
+            BlockAttackHook.delayNextAttack();
             return;
         }
 
-        var tag = facadePart.facade.getOrCreateTag();
-        String selectedName = tag.contains(NBT_SELECTED_PROP, Tag.TAG_STRING) ? tag.getString(NBT_SELECTED_PROP) : "";
-        Property<?> currentProp = properties.get(0);
-        int currentIndex = 0;
-        for (int i = 0; i < properties.size(); i++) {
-            if (properties.get(i).getName().equals(selectedName)) {
-                currentProp = properties.get(i);
-                currentIndex = i;
-                break;
-            }
+        boolean select = InteractionUtil.isInAlternateUseMode(player);
+        if (select) {
+            facadePart.selectedProperty = (facadePart.selectedProperty + 1) % properties.size();
         }
-
-        if (InteractionUtil.isInAlternateUseMode(player)) {
-            Property<?> nextProp = properties.get((currentIndex + 1) % properties.size());
-            tag.putString(NBT_SELECTED_PROP, nextProp.getName());
-            host.markForSave();
+        var currentProp = Iterables.get(properties, facadePart.selectedProperty);
+        if (select) {
             player.displayClientMessage(
-                    ExtendedLangs.FacadePropertySelected.text(nextProp.getName(),
-                            getPropertyValueName(state, nextProp)),
+                    ExtendedLangs.FacadePropertySelected.text(currentProp.getName(),
+                            getPropertyValueName(state, currentProp)),
                     true);
             return;
         }
 
-        String nextValue = cyclePropertyValue(tag, state, currentProp);
+        String nextValue = facadePart.cyclePropertyValue(currentProp);
         host.markForSave();
         host.markForUpdate();
         player.displayClientMessage(ExtendedLangs.FacadePropertyChanged.text(currentProp.getName(), nextValue), true);
@@ -123,8 +119,9 @@ public class FacadePart implements IFacadePart {
         return property.getName(state.getValue(property));
     }
 
-    private static <T extends Comparable<T>> String cyclePropertyValue(CompoundTag tag, BlockState state,
-            Property<T> property) {
+    private <T extends Comparable<T>> String cyclePropertyValue(Property<T> property) {
+        var state = blockState;
+        var tag = facade.getOrCreateTag();
         T current = state.getValue(property);
         T next = Util.findNextInIterable(property.getPossibleValues(), current);
         String nextName = property.getName(next);
@@ -140,6 +137,7 @@ public class FacadePart implements IFacadePart {
             props.putString(property.getName(), nextName);
             tag.put(FacadeItem.NBT_STATE_PROPS, props);
         }
+        blockState = state.setValue(property, next);
         return nextName;
     }
 
@@ -188,15 +186,7 @@ public class FacadePart implements IFacadePart {
 
     @Override
     public BlockState getBlockState() {
-        final Item maybeFacade = this.facade.getItem();
-
-        // AE Facade
-        if (maybeFacade instanceof IFacadeItem facade) {
-
-            return facade.getTextureBlockState(this.facade);
-        }
-
-        return Blocks.GLASS.defaultBlockState();
+        return blockState;
     }
 
 }
