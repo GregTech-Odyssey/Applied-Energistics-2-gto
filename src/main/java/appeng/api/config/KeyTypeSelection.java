@@ -171,8 +171,17 @@ public final class KeyTypeSelection implements PacketWritable {
 
     // Only the server knows the missing types. Explicit all/none selections replace the entire filter.
     public KeyTypeSelection withUnresolvedFrom(KeyTypeSelection previous) {
-        if (isAll() || isEmpty() || previous.unresolvedIds == null) {
+        if (previous.unresolvedIds == null) {
             return this;
+        }
+        if (isAll()) {
+            // A row edit can select every visible type without selecting future types.
+            var visible = new ReferenceOpenHashSet<AEKeyType<?>>();
+            for (var type : AEKeyTypes.getAll()) {
+                if (type.isStorageType())
+                    visible.add(type);
+            }
+            return new KeyTypeSelection(visible, previous.unresolvedIds);
         }
         return new KeyTypeSelection(enabled, previous.unresolvedIds);
     }

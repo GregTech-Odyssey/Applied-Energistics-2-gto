@@ -456,6 +456,39 @@ public final class BasicCellInventory implements StorageCell {
         return hasVoidUpgrade ? amount : inserted;
     }
 
+    /** Per-pickup accounting after the mount has checked filters, upgrades and item restrictions. */
+    public final class PickupSpace {
+        private final AEKeyLongMap<AEKey> added = new AEKeyLongMap<>(2);
+        private long remaining = getRemainingItemCount();
+        private long types = getTotalItemTypes() - getStoredItemTypes();
+        private long reserved;
+
+        public long reserve(AEItemKey key, long accepted, IActionSource source) {
+            // External cell implementations can replace insert and keep their own byte accounting.
+            // Probe their shared limit without reading or copying the cell's backing NBT.
+            if (storedAmounts == null) {
+                long count = reserved == 0 ? accepted
+                        : Math.max(0, insert(key, reserved + accepted, Actionable.SIMULATE, source) - reserved);
+                reserved += count;
+                return count;
+            }
+            long current = storedAmounts.getLong(key) + added.getLong(key);
+            if (hasVoidUpgrade && isPreformatted())
+                return accepted;
+            if (current == 0) {
+                long cost = (long) getBytesPerType() * keyType.getAmountPerByte();
+                if (types <= 0 || remaining <= cost)
+                    return 0;
+                types--;
+                remaining -= cost;
+            }
+            long count = Math.min(accepted, Math.clamp(remaining, 0, maxItemsPerType - current));
+            remaining -= count;
+            added.addTo(key, count);
+            return hasVoidUpgrade ? accepted : count;
+        }
+    }
+
     // Inner insert for items that pass the filter.
     private long innerInsert(AEKey what, long amount, Actionable mode) {
         var currentAmount = this.getCellItems().getLong(what);

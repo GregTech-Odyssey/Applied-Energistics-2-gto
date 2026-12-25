@@ -11,25 +11,29 @@ import appeng.core.sync.BasePacket;
 
 public final class SetKeyTypeSelectionPacket extends BasePacket {
     private final KeyTypeSelection selection;
+    private final boolean replaceMissing;
 
     public SetKeyTypeSelectionPacket(FriendlyByteBuf stream) {
         this.selection = new KeyTypeSelection(stream);
+        this.replaceMissing = stream.readBoolean();
     }
 
-    public SetKeyTypeSelectionPacket(KeyTypeSelection selection) {
+    public SetKeyTypeSelectionPacket(KeyTypeSelection selection, boolean replaceMissing) {
+        this.replaceMissing = replaceMissing;
         this.selection = selection;
 
         FriendlyByteBuf data = new FriendlyByteBuf(Unpooled.buffer());
         data.writeInt(this.getPacketID());
         selection.writeToPacket(data);
+        data.writeBoolean(replaceMissing);
         this.configureWrite(data);
     }
 
     @Override
     public void serverPacketData(ServerPlayer player) {
         if (player.containerMenu instanceof IKeyTypeSelectionHost host && host.canConfigureKeyTypeSelection()) {
-            host.setKeyTypeSelection(selection.withUnresolvedFrom(host.getKeyTypeSelection())
-                    .filter(host::supportsKeyTypeForFilter));
+            var next = replaceMissing ? selection : selection.withUnresolvedFrom(host.getKeyTypeSelection());
+            host.setKeyTypeSelection(next.filter(host::supportsKeyTypeForFilter));
         }
     }
 }

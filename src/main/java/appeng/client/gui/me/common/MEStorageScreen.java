@@ -89,7 +89,6 @@ import appeng.util.prioritylist.IPartitionList;
 
 import com.gto.ae.client.gui.IconsExtended;
 import com.gto.ae.core.localization.ExtendedLangs;
-import com.gto.ae.core.sync.packets.SetKeyTypeSelectionPacket;
 import com.gto.ae.hooks.gui.menu.IRepoSlot;
 
 public class MEStorageScreen<C extends MEStorageMenu>
@@ -227,7 +226,6 @@ public class MEStorageScreen<C extends MEStorageMenu>
                     type -> this.menu.supportsKeyTypeForFilter(type),
                     selection -> {
                         this.menu.setKeyTypeSelection(selection);
-                        NetworkHandler.instance().sendToServer(new SetKeyTypeSelectionPacket(selection));
                         this.repo.updateView();
                     }));
         }

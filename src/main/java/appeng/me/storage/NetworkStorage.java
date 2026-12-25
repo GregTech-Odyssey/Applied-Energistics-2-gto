@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
@@ -37,7 +38,9 @@ import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.*;
 import appeng.api.storage.MEStorage;
+import appeng.api.storage.cells.StorageCell;
 import appeng.core.localization.GuiText;
+import appeng.me.cells.BasicCellInventory;
 
 /**
  * Manages all available {@link MEStorage} on the network.
@@ -444,6 +447,76 @@ public final class NetworkStorage implements MEStorage {
             }
         }
         return rootResult;
+    }
+
+    /**
+     * Replay the drops in loot order at each mount. Only the unaccepted remainder reaches the next mount, just as in
+     * insert. No reservations survive this check.
+     */
+    public boolean canInsertAll(List<ItemStack> drops, IActionSource source) {
+        if (drops.isEmpty())
+            return true;
+        if (mountsInUse)
+            return false;
+        int pending = drops.size();
+        var keys = new AEItemKey[pending];
+        var remaining = new int[pending];
+        for (int i = 0; i < pending; i++) {
+            var drop = drops.get(i);
+            keys[i] = AEItemKey.of(drop);
+            if (keys[i] == null)
+                return false;
+            remaining[i] = drop.getCount();
+        }
+
+        var mounts = getTypeMounts(AEKeyTypes.ITEMS).storages;
+        mountsInUse = true;
+        try {
+            for (var mount : mounts) {
+                if (isQueuedForRemoval(mount))
+                    continue;
+                var target = mount;
+                while (target instanceof DelegatingMEInventory wrapper) {
+                    wrapper.syncDelegate();
+                    target = wrapper.getDelegate();
+                }
+                if (target instanceof CompositeStorage composite) {
+                    target = composite.forKeyType(AEKeyTypes.ITEMS);
+                }
+                var slots = ExternalStorageFacade.pickupSlots(target);
+                BasicCellInventory.PickupSpace space = null;
+                AEItemKey claimed = null;
+                long reserved = 0;
+                for (int i = 0; i < keys.length; i++) {
+                    if (remaining[i] == 0)
+                        continue;
+                    var key = keys[i];
+                    // For opaque handlers only one distinct key can claim the same capacity.
+                    if (claimed != null && claimed != key)
+                        continue;
+                    long accepted = mount.insert(key, reserved + remaining[i], Actionable.SIMULATE, source) - reserved;
+                    if (accepted <= 0)
+                        continue;
+                    if (target instanceof BasicCellInventory cell) {
+                        if (space == null)
+                            space = cell.new PickupSpace();
+                        accepted = space.reserve(key, accepted, source);
+                    } else if (slots != null) {
+                        accepted = slots.reserve(key, (int) accepted);
+                    } else if (!(target instanceof StorageCell cell && cell.isInfinite())) {
+                        claimed = key;
+                        reserved += accepted;
+                    }
+                    remaining[i] -= (int) accepted;
+                    if (remaining[i] == 0 && --pending == 0)
+                        return true;
+                }
+            }
+            return false;
+        } finally {
+            mountsInUse = false;
+            flushQueuedOperations();
+        }
     }
 
     @Override

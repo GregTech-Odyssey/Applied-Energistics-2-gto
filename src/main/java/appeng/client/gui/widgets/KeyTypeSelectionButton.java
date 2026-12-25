@@ -20,8 +20,10 @@ import appeng.api.stacks.AEKeyTypes;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.Icon;
 import appeng.core.localization.ButtonToolTips;
+import appeng.core.sync.network.NetworkHandler;
 
 import com.gto.ae.core.localization.ExtendedLangs;
+import com.gto.ae.core.sync.packets.SetKeyTypeSelectionPacket;
 
 /**
  * Toolbar button displaying the active {@link KeyTypeSelection}: left-click opens the multi-select overlay, right-click
@@ -59,17 +61,19 @@ public final class KeyTypeSelectionButton extends IconButton {
         if (current instanceof AEBaseScreen<?> aeScreen && aeScreen.isHandlingRightClick()) {
             var next = nextPreset(selection, filter);
             if (!selection.equals(next)) {
-                set(next);
-                onChange.accept(next);
+                applySelection(next, next.isAll());
             }
             return;
         }
         if (current != null) {
-            mc.pushGuiLayer(new KeyTypeSelectionScreen(selection, filter, next -> {
-                set(next);
-                this.onChange.accept(next);
-            }));
+            mc.pushGuiLayer(new KeyTypeSelectionScreen(selection, filter, this::applySelection));
         }
+    }
+
+    private void applySelection(KeyTypeSelection next, boolean replaceMissing) {
+        set(next);
+        onChange.accept(next);
+        NetworkHandler.instance().sendToServer(new SetKeyTypeSelectionPacket(next, replaceMissing));
     }
 
     static KeyTypeSelection nextPreset(KeyTypeSelection selection, Predicate<AEKeyType<?>> filter) {

@@ -30,10 +30,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraftforge.client.model.data.ModelData;
 
+import appeng.api.behaviors.PickupSink;
 import appeng.api.behaviors.PickupStrategy;
 import appeng.api.config.Actionable;
 import appeng.api.networking.GridFlags;
@@ -54,11 +56,12 @@ import appeng.core.definitions.AEItems;
 import appeng.core.settings.TickRates;
 import appeng.items.parts.PartModels;
 import appeng.me.helpers.MachineSource;
+import appeng.me.storage.NetworkStorage;
 import appeng.parts.AEBasePart;
 import appeng.util.EnchantmentUtil;
 import appeng.util.SettingsFrom;
 
-public class AnnihilationPlanePart extends AEBasePart implements IGridTickable {
+public class AnnihilationPlanePart extends AEBasePart implements IGridTickable, PickupSink {
 
     private static final PlaneModels MODELS = new PlaneModels("part/annihilation_plane",
             "part/annihilation_plane_on");
@@ -265,7 +268,7 @@ public class AnnihilationPlanePart extends AEBasePart implements IGridTickable {
         };
 
         if (capture) {
-            if (!strategy.pickUpEntity(grid.getEnergyService(), this::insertIntoGrid, entity)) {
+            if (!strategy.pickUpEntity(grid.getEnergyService(), this, entity)) {
                 // we need to wake up the block entity in case an entity pickup fails
                 // to reset the "blocked" flags internal to the pickup strategy.
                 getMainNode().ifPresent((g, n) -> g.getTickManager().alertDevice(n));
@@ -301,7 +304,7 @@ public class AnnihilationPlanePart extends AEBasePart implements IGridTickable {
             continuousGenerationTicks += ticksSinceLastCall;
             if (continuousGenerationTicks >= continuousGeneration.ticks) {
                 long amount = continuousGenerationTicks / continuousGeneration.ticks;
-                insertIntoGrid(continuousGeneration.what, amount, Actionable.MODULATE);
+                insert(continuousGeneration.what, amount, Actionable.MODULATE);
                 continuousGenerationTicks -= amount * continuousGeneration.ticks;
             }
             return TickRateModulation.IDLE;
@@ -313,7 +316,7 @@ public class AnnihilationPlanePart extends AEBasePart implements IGridTickable {
         }
 
         for (PickupStrategy pickupStrategy : getPickupStrategies()) {
-            var pickupResult = pickupStrategy.tryPickup(grid.getEnergyService(), this::insertIntoGrid);
+            var pickupResult = pickupStrategy.tryPickup(grid.getEnergyService(), this);
 
             if (pickupResult == PickupStrategy.Result.PICKED_UP) {
                 return TickRateModulation.URGENT;
@@ -334,7 +337,18 @@ public class AnnihilationPlanePart extends AEBasePart implements IGridTickable {
         getMainNode().ifPresent((g, n) -> g.getTickManager().alertDevice(n));
     }
 
-    private long insertIntoGrid(AEKey what, long amount, Actionable mode) {
+    @Override
+    public boolean canInsertAll(List<ItemStack> drops) {
+        var grid = getMainNode().getGrid();
+        if (grid == null)
+            return false;
+        return grid.getStorageService().getInventory() instanceof NetworkStorage network
+                ? network.canInsertAll(drops, actionSource)
+                : PickupSink.super.canInsertAll(drops);
+    }
+
+    @Override
+    public long insert(AEKey what, long amount, Actionable mode) {
         var grid = getMainNode().getGrid();
         if (grid == null) {
             return 0;

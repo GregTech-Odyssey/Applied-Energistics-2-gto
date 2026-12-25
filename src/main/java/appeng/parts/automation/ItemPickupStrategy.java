@@ -33,7 +33,6 @@ import appeng.api.config.Actionable;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.networking.energy.IEnergySource;
 import appeng.api.stacks.AEItemKey;
-import appeng.api.stacks.AEKeyLongMap;
 import appeng.core.AppEng;
 import appeng.core.sync.packets.BlockTransitionEffectPacket;
 import appeng.core.sync.packets.ItemTransitionEffectPacket;
@@ -122,7 +121,7 @@ public class ItemPickupStrategy implements PickupStrategy {
 
     private void completePickup(IEnergySource energySource, PickupSink sink, List<ItemStack> items, float requiredPower,
             BlockState blockState) {
-        if (!this.breakBlockAndStoreExtraItems(sink, level, pos)) {
+        if (!level.destroyBlock(pos, false)) {
             // We failed to actually replace the block with air, or it already was the case
             return;
         }
@@ -135,6 +134,11 @@ public class ItemPickupStrategy implements PickupStrategy {
                 item.shrink(inserted);
                 Platform.spawnDrops(level, pos, Collections.singletonList(item));
             }
+        }
+
+        // Extra drops (e.g. cable buses) must not consume space reserved for the loot table.
+        for (var entity : level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(0.2))) {
+            storeEntityItem(sink, entity);
         }
 
         energySource.extractAEPower(requiredPower, Actionable.MODULATE, PowerMultiplier.CONFIG);
@@ -294,42 +298,11 @@ public class ItemPickupStrategy implements PickupStrategy {
             var key = AEItemKey.of(stack);
             canStore = key != null && sink.insert(key, stack.getCount(), Actionable.SIMULATE) >= stack.getCount();
         } else {
-            var totals = new AEKeyLongMap<AEItemKey>(size);
-            canStore = true;
-            for (var itemStack : itemStacks) {
-                var key = AEItemKey.of(itemStack);
-                if (key == null) {
-                    continue;
-                }
-                totals.addTo(key, itemStack.getCount());
-            }
-            for (var entry : totals) {
-                long required = entry.getLongValue();
-                if (sink.insert(entry.getKey(), required, Actionable.SIMULATE) < required) {
-                    canStore = false;
-                    break;
-                }
-            }
+            canStore = sink.canInsertAll(itemStacks);
         }
 
         this.isAccepting = canStore;
         return canStore;
-    }
-
-    private boolean breakBlockAndStoreExtraItems(PickupSink sink, ServerLevel level, BlockPos pos) {
-        // Kill the block, but signal no drops
-        if (!level.destroyBlock(pos, false)) {
-            // The block was no longer there
-            return false;
-        }
-
-        // This handles items that do not spawn via loot-tables but rather normal block breaking i.e. our cable-buses do
-        // this (bad practice, really)
-        var box = new AABB(pos).inflate(0.2);
-        for (var itemEntity : level.getEntitiesOfClass(ItemEntity.class, box)) {
-            this.storeEntityItem(sink, itemEntity);
-        }
-        return true;
     }
 
     /**

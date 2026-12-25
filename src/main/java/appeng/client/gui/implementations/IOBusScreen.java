@@ -31,10 +31,7 @@ import appeng.client.gui.widgets.KeyTypeSelectionButton;
 import appeng.client.gui.widgets.ServerSettingToggleButton;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.core.definitions.AEItems;
-import appeng.core.sync.network.NetworkHandler;
 import appeng.menu.implementations.IOBusMenu;
-
-import com.gto.ae.core.sync.packets.SetKeyTypeSelectionPacket;
 
 public class IOBusScreen extends UpgradeableScreen<IOBusMenu> {
 
@@ -72,10 +69,7 @@ public class IOBusScreen extends UpgradeableScreen<IOBusMenu> {
             this.keyTypesButton = addToLeftToolbar(new KeyTypeSelectionButton(
                     menu.getKeyTypeSelection(),
                     menu::supportsKeyTypeForFilter,
-                    selection -> {
-                        menu.setKeyTypeSelection(selection);
-                        NetworkHandler.instance().sendToServer(new SetKeyTypeSelectionPacket(selection));
-                    }));
+                    menu::setKeyTypeSelection));
         } else {
             this.keyTypesButton = null;
         }

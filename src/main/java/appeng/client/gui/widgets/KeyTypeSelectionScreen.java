@@ -1,6 +1,5 @@
 package appeng.client.gui.widgets;
 
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import net.minecraft.ChatFormatting;
@@ -24,6 +23,11 @@ import com.gto.ae.core.localization.ExtendedLangs;
  * Lightweight modal overlay for toggling multiple {@link AEKeyType} filters without closing the underlying container.
  */
 public final class KeyTypeSelectionScreen extends Screen {
+    @FunctionalInterface
+    public interface SelectionListener {
+        void accept(KeyTypeSelection selection, boolean replaceMissing);
+    }
+
     private static final int PANEL_WIDTH = 176;
     private static final int ROW_HEIGHT = 20;
     private static final int HEADER_HEIGHT = 24;
@@ -31,7 +35,7 @@ public final class KeyTypeSelectionScreen extends Screen {
     private static final int PADDING = 10;
 
     private final Predicate<AEKeyType<?>> filter;
-    private final Consumer<KeyTypeSelection> onChange;
+    private final SelectionListener onChange;
     private final ObjectArrayList<AEKeyType<?>> availableTypes = new ObjectArrayList<>();
     private final ObjectArrayList<Button> typeButtons = new ObjectArrayList<>();
     private int firstRow;
@@ -42,7 +46,7 @@ public final class KeyTypeSelectionScreen extends Screen {
     private int panelHeight;
 
     public KeyTypeSelectionScreen(KeyTypeSelection initial,
-            Predicate<AEKeyType<?>> filter, Consumer<KeyTypeSelection> onChange) {
+            Predicate<AEKeyType<?>> filter, SelectionListener onChange) {
         super(ButtonToolTips.TypeFilter.text());
         this.selection = initial;
         this.filter = filter;
@@ -74,7 +78,7 @@ public final class KeyTypeSelectionScreen extends Screen {
         for (int i = 0; i < rows && i < availableTypes.size(); i++) {
             int row = i;
             var button = Button.builder(formatTypeLabel(availableTypes.get(firstRow + row)),
-                    btn -> applySelection(selection.toggle(availableTypes.get(firstRow + row)).filter(filter)))
+                    btn -> applySelection(selection.toggle(availableTypes.get(firstRow + row)).filter(filter), false))
                     .bounds(panelX + PADDING, y, PANEL_WIDTH - PADDING * 2, 18)
                     .build();
             typeButtons.add(button);
@@ -85,10 +89,11 @@ public final class KeyTypeSelectionScreen extends Screen {
         int buttonY = panelY + panelHeight - FOOTER_HEIGHT + 2;
         int buttonWidth = (PANEL_WIDTH - PADDING * 2 - 8) / 3;
         addRenderableWidget(
-                Button.builder(ExtendedLangs.KeyTypeFilterAll.text(), btn -> applySelection(KeyTypeSelection.ALL))
+                Button.builder(ExtendedLangs.KeyTypeFilterAll.text(), btn -> applySelection(KeyTypeSelection.ALL, true))
                         .bounds(panelX + PADDING, buttonY, buttonWidth, 18).build());
         addRenderableWidget(
-                Button.builder(ExtendedLangs.KeyTypeFilterNone.text(), btn -> applySelection(KeyTypeSelection.EMPTY))
+                Button.builder(ExtendedLangs.KeyTypeFilterNone.text(),
+                        btn -> applySelection(KeyTypeSelection.EMPTY, true))
                         .bounds(panelX + PADDING + buttonWidth + 4, buttonY, buttonWidth, 18).build());
         addRenderableWidget(Button.builder(ExtendedLangs.KeyTypeFilterDone.text(), btn -> onClose())
                 .bounds(panelX + PADDING + (buttonWidth + 4) * 2, buttonY, buttonWidth, 18).build());
@@ -115,10 +120,10 @@ public final class KeyTypeSelectionScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
-    private void applySelection(KeyTypeSelection next) {
+    private void applySelection(KeyTypeSelection next, boolean replaceMissing) {
         selection = next;
         updateLabels();
-        onChange.accept(selection);
+        onChange.accept(selection, replaceMissing);
     }
 
     private void updateLabels() {
