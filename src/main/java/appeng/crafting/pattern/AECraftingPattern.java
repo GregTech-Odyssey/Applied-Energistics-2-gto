@@ -43,6 +43,7 @@ import appeng.api.crafting.IPatternDetails.IInput;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyIntMap;
 import appeng.api.stacks.AEKeyObjectMap;
 import appeng.api.stacks.AEKeyTypes;
 import appeng.api.stacks.GenericStack;
@@ -55,7 +56,6 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
     public static final int CRAFTING_GRID_SLOTS = CRAFTING_GRID_DIMENSION * CRAFTING_GRID_DIMENSION;
 
     private static final int MAX_CACHE_ENTRIES = 32;
-    private static final Object NO_REMAINDER = new Object();
 
     private final AEItemKey definition;
     public final boolean canSubstitute;
@@ -268,17 +268,46 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
             return sparseInputs[slot] == null;
         }
 
-        // Server execution and asynchronous planning share the pattern, including its test frame.
+        var cache = isValidCache[slot];
+        if (cache != null) {
+            var hit = cache.forLevel(level);
+            if (hit != null && hit.key == key) {
+                return hit.valid;
+            }
+        }
+
+        // Mutable maps and the shared crafting frame are only accessed under the frame lock.
         synchronized (testFrame) {
-            var cached = getTestResult(slot, key, level);
-            if (cached != null)
-                return cached;
+            cache = isValidCache[slot];
+            if (cache == null) {
+                cache = isValidCache[slot] = new SlotValidCache();
+            }
+            var results = cache.forLevel(level);
+            if (results != null) {
+                if (results.key == key)
+                    return results.valid;
+                if (results.others != null) {
+                    int result = results.others.getInt(key);
+                    if (result != 0)
+                        return result > 0;
+                }
+            }
             var previous = testFrame.getItem(slot);
             try {
                 testFrame.setItem(slot, key.toStack());
                 boolean valid = recipe.matches(testFrame, level)
                         && ItemStack.matches(output, recipe.assemble(testFrame, level.registryAccess()));
-                setTestResult(slot, key, level, valid);
+                if (results == null) {
+                    cache.alternate = cache.primary;
+                    cache.primary = new LevelResults(level, key, valid);
+                } else {
+                    if (results.others == null) {
+                        results.others = new AEKeyIntMap<>(4);
+                    } else if (results.others.size() >= MAX_CACHE_ENTRIES - 1) {
+                        results.others.clear();
+                    }
+                    results.others.put(key, valid ? 1 : -1);
+                }
                 return valid;
             } finally {
                 testFrame.setItem(slot, previous);
@@ -299,31 +328,6 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         } finally {
             testFrame.setItem(slot, previous);
         }
-    }
-
-    /**
-     * Retrieve a previous result of testing whether <code>what</code> is a valid ingredient for <code>slot</code>.
-     *
-     * @return null if the result is unknown, otherwise indicates whether the key is valid or not.
-     */
-    @Nullable
-    private Boolean getTestResult(int slot, AEItemKey what, Level level) {
-        if (what == null) {
-            return null;
-        }
-        var cache = isValidCache[slot];
-        return cache == null ? null : cache.get(what, level);
-    }
-
-    private void setTestResult(int slot, AEItemKey what, Level level, boolean result) {
-        if (what == null) {
-            return;
-        }
-        var cache = isValidCache[slot];
-        if (cache == null) {
-            cache = isValidCache[slot] = new SlotValidCache();
-        }
-        cache.put(what, level, result);
     }
 
     public GenericStack[] getSparseInputs() {
@@ -516,67 +520,46 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
         return item;
     }
 
+    // Keep two weak world references so alternating client/server checks do not evict each other.
     private static final class SlotValidCache {
-        private AEItemKey lastKey;
-        private WeakReference<Level> lastLevel;
-        private boolean lastResult;
-        @Nullable
-        private AEKeyObjectMap<AEItemKey, Boolean> map;
-        @Nullable
-        private WeakReference<Level> mapLevel;
+        private volatile LevelResults primary;
+        private volatile LevelResults alternate;
 
         @Nullable
-        Boolean get(AEItemKey key, Level level) {
-            if (lastKey == key && lastLevel != null && lastLevel.get() == level) {
-                return lastResult;
-            }
-            if (map != null && mapLevel.get() == level) {
-                var cached = map.get(key);
-                if (cached != null) {
-                    lastKey = key;
-                    lastLevel = mapLevel;
-                    lastResult = cached;
-                    return cached;
-                }
-            }
-            return null;
+        LevelResults forLevel(Level level) {
+            var first = primary;
+            if (first != null && first.level.get() == level)
+                return first;
+            var second = alternate;
+            return second != null && second.level.get() == level ? second : null;
         }
+    }
 
-        void put(AEItemKey key, Level level, boolean result) {
-            if (lastKey != null && (lastKey != key || lastLevel == null || lastLevel.get() != level)) {
-                if (map == null) {
-                    map = new AEKeyObjectMap<>(4);
-                    mapLevel = new WeakReference<>(level);
-                } else if (mapLevel.get() != level || map.size() >= MAX_CACHE_ENTRIES) {
-                    map.clear();
-                    mapLevel = new WeakReference<>(level);
-                }
-                if (lastLevel != null && lastLevel.get() == level) {
-                    map.put(lastKey, lastResult);
-                }
-                map.put(key, result);
-            } else if (map != null && mapLevel.get() == level) {
-                if (map.size() >= MAX_CACHE_ENTRIES) {
-                    map.clear();
-                }
-                map.put(key, result);
-            }
-            lastKey = key;
-            lastLevel = map != null && mapLevel.get() == level ? mapLevel : new WeakReference<>(level);
-            lastResult = result;
+    private static final class LevelResults {
+        private final WeakReference<Level> level;
+        private final AEItemKey key;
+        private final boolean valid;
+        @Nullable
+        private AEKeyIntMap<AEItemKey> others;
+
+        LevelResults(Level level, AEItemKey key, boolean valid) {
+            this.level = new WeakReference<>(level);
+            this.key = key;
+            this.valid = valid;
         }
+    }
+
+    private record Remainder(AEItemKey input, @Nullable AEKey output) {
     }
 
     private class Input implements IInput {
         private final int slot;
         private final GenericStack[] possibleInputs;
         private final long multiplier;
-        private AEItemKey lastRemInput;
         @Nullable
-        private AEKey lastRemOutput;
-        private boolean hasLastRem;
+        private volatile Remainder lastRemainder;
         @Nullable
-        private AEKeyObjectMap<AEItemKey, Object> remainderCache;
+        private AEKeyObjectMap<AEItemKey, Remainder> remainderCache;
 
         private Input(int slot, GenericStack condensedInput) {
             this.slot = slot;
@@ -624,34 +607,34 @@ public class AECraftingPattern implements IPatternDetails, IMolecularAssemblerSu
             if (!(template instanceof AEItemKey itemKey)) {
                 return null;
             }
+            var last = lastRemainder;
+            if (last != null && last.input == itemKey) {
+                return last.output;
+            }
             synchronized (testFrame) {
-                if (hasLastRem && lastRemInput == itemKey) {
-                    return lastRemOutput;
+                last = lastRemainder;
+                if (last != null && last.input == itemKey) {
+                    return last.output;
                 }
                 if (remainderCache != null) {
                     var cached = remainderCache.get(itemKey);
                     if (cached != null) {
-                        var rem = cached == NO_REMAINDER ? null : (AEKey) cached;
-                        lastRemInput = itemKey;
-                        lastRemOutput = rem;
-                        hasLastRem = true;
-                        return rem;
+                        lastRemainder = cached;
+                        return cached.output;
                     }
                 }
-                var rem = AEItemKey.of(getRecipeRemainder(slot, itemKey));
-                if (hasLastRem && lastRemInput != itemKey) {
+                var result = new Remainder(itemKey, AEItemKey.of(getRecipeRemainder(slot, itemKey)));
+                if (last != null) {
                     if (remainderCache == null) {
                         remainderCache = new AEKeyObjectMap<>(4);
                     } else if (remainderCache.size() >= MAX_CACHE_ENTRIES) {
                         remainderCache.clear();
                     }
-                    remainderCache.put(lastRemInput, lastRemOutput == null ? NO_REMAINDER : lastRemOutput);
-                    remainderCache.put(itemKey, rem == null ? NO_REMAINDER : rem);
+                    remainderCache.put(last.input, last);
+                    remainderCache.put(itemKey, result);
                 }
-                lastRemInput = itemKey;
-                lastRemOutput = rem;
-                hasLastRem = true;
-                return rem;
+                lastRemainder = result;
+                return result.output;
             }
         }
     }
