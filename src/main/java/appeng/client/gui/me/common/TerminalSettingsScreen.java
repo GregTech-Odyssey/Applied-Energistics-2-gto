@@ -130,6 +130,7 @@ public class TerminalSettingsScreen<C extends MEStorageMenu> extends AESubScreen
         var previousCheckbox = useInternalSearchRadio.isSelected() ? syncWithExternalCheckbox : clearExternalCheckbox;
         int rowSpacing = syncWithExternalCheckbox.getY() - autoFocusCheckbox.getY();
         exposeInventoryExternalCheckbox.setY(previousCheckbox.getY() + rowSpacing);
+        darkModeCheckbox.setY(exposeInventoryExternalCheckbox.getY() + rowSpacing);
     }
 
     private void save() {
