@@ -351,6 +351,9 @@ public class NumberEntryWidget implements ICompositeWidget {
     private boolean isNumber() {
         var position = new ParsePosition(0);
         var textValue = textField.getValue().trim();
+        if (textValue.indexOf('E') >= 0 || textValue.indexOf('e') >= 0) {
+            return false;
+        }
         decimalFormat.parse(textValue, position);
         return position.getErrorIndex() == -1 && position.getIndex() == textValue.length();
     }

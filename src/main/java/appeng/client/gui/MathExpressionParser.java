@@ -181,21 +181,23 @@ public class MathExpressionParser {
                             return Optional.empty();
                         }
                         int exponent = right.intValueExact();
+                        left = left.stripTrailingZeros();
                         if ((long) left.scale() * exponent > MAX_POWER_SCALE) {
                             return Optional.empty();
                         }
                         number.push(left.pow(exponent));
                     }
                     case '<', '>' -> {
+                        left = left.stripTrailingZeros();
                         right = right.stripTrailingZeros();
-                        if (right.scale() > 0 || right.compareTo(BigDecimal.ZERO) < 0) {
+                        if (left.scale() > 0 || right.scale() > 0 || right.compareTo(BigDecimal.ZERO) < 0) {
                             return Optional.empty();
                         }
                         if (right.compareTo(MAX_SHIFT) > 0) {
                             return Optional.empty();
                         }
                         int shift = right.intValueExact();
-                        var base = left.toBigInteger();
+                        var base = left.toBigIntegerExact();
                         number.push(new BigDecimal(currentOperator == '<'
                                 ? base.shiftLeft(shift)
                                 : base.shiftRight(shift)));
