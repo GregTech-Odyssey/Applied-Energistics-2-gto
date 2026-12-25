@@ -75,6 +75,22 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
         }
 
         @Override
+        public int getMaxStackSize() {
+            // Only the menu's capacity field is synchronized to the client.
+            if (getMenu() instanceof InscriberMenu menu && menu.isClientSide()) {
+                return menu.inputCapacity.getStackSize();
+            }
+            return super.getMaxStackSize();
+        }
+
+        @Override
+        public boolean isDraggable() {
+            // QUICK_CRAFT writes directly to the slot, bypassing safeInsert.
+            var stack = getItem();
+            return super.isDraggable() && (stack.isEmpty() || stack.getCount() < getMaxStackSize(stack));
+        }
+
+        @Override
         public ItemStack safeInsert(ItemStack input, int amount) {
             // Lowering the limit can leave an oversized stack. Vanilla would insert a negative amount.
             return getItem().getCount() >= getMaxStackSize(input) ? input : super.safeInsert(input, amount);

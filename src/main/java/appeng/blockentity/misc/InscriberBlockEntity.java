@@ -32,6 +32,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -74,6 +75,7 @@ import appeng.core.settings.TickRates;
 import appeng.recipes.handlers.InscriberProcessType;
 import appeng.recipes.handlers.InscriberRecipe;
 import appeng.util.ConfigManager;
+import appeng.util.SettingsFrom;
 import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.CombinedInternalInventory;
 import appeng.util.inv.FilteredInternalInventory;
@@ -184,16 +186,31 @@ public class InscriberBlockEntity extends AENetworkPowerBlockEntity
         super.loadTag(data);
         this.upgrades.readFromNBT(data, "upgrades");
         this.configManager.readFromNBT(data);
-        if (!data.contains(Settings.INSCRIBER_INPUT_CAPACITY.getName())
-                && YesNo.NO.name().equals(data.getString(Settings.INSCRIBER_BUFFER_SIZE.getName()))) {
-            this.configManager.putSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.FOUR);
-        }
-        applyInputCapacity(this.configManager.getSetting(Settings.INSCRIBER_INPUT_CAPACITY));
+        migrateInputCapacity(configManager, data);
 
         // Update stack tracker
         lastStacks.put(topItemHandler, topItemHandler.getStackInSlot(0));
         lastStacks.put(bottomItemHandler, bottomItemHandler.getStackInSlot(0));
         lastStacks.put(sideItemHandler, sideItemHandler.getStackInSlot(0));
+    }
+
+    @Override
+    public void importSettings(SettingsFrom mode, CompoundTag input, @Nullable Player player) {
+        super.importSettings(mode, input, player);
+        migrateInputCapacity(configManager, input);
+    }
+
+    private static void migrateInputCapacity(ConfigManager config, CompoundTag data) {
+        if (data.contains(Settings.INSCRIBER_INPUT_CAPACITY.getName())) {
+            return;
+        }
+        var legacy = data.getString(Settings.INSCRIBER_BUFFER_SIZE.getName());
+        for (var value : Settings.INSCRIBER_BUFFER_SIZE.getValues()) {
+            if (value.name().equals(legacy)) {
+                config.putSetting(Settings.INSCRIBER_INPUT_CAPACITY, InscriberInputCapacity.fromLegacyYesNo(value));
+                return;
+            }
+        }
     }
 
     @Override
