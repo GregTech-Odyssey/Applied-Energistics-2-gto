@@ -182,7 +182,6 @@ public class MatterCannonItem extends AEBasePoweredItem implements IBasicCellIte
         var rayFrom = dir.getA();
         var rayTo = dir.getB();
         var direction = rayTo.subtract(rayFrom);
-        direction.normalize();
 
         var x = rayFrom.x;
         var y = rayFrom.y;
@@ -200,6 +199,11 @@ public class MatterCannonItem extends AEBasePoweredItem implements IBasicCellIte
         }
 
         return true;
+    }
+
+    private static byte getTrailLength(HitResult hit, Vec3 origin) {
+        return hit.getType() == Type.MISS ? 32
+                : (byte) Math.min(Byte.MAX_VALUE, hit.getLocation().distanceTo(origin) + 1);
     }
 
     private void shootPaintBalls(AEColor color, boolean lit, Level level, @Nullable Player p, Vec3 Vector3d,
@@ -249,8 +253,7 @@ public class MatterCannonItem extends AEBasePoweredItem implements IBasicCellIte
 
         AppEng.instance().sendToAllNearExcept(null, d0, d1, d2, 256, level,
                 new MatterCannonPacket(d0, d1, d2, (float) direction.x, (float) direction.y, (float) direction.z,
-                        (byte) (pos.getType() == Type.MISS ? 32
-                                : pos.getLocation().distanceToSqr(vec) + 1)));
+                        getTrailLength(pos, vec)));
 
         if (pos.getType() != Type.MISS) {
             if (pos instanceof EntityHitResult entityResult) {
@@ -338,8 +341,7 @@ public class MatterCannonItem extends AEBasePoweredItem implements IBasicCellIte
 
             AppEng.instance().sendToAllNearExcept(null, d0, d1, d2, 256, level,
                     new MatterCannonPacket(d0, d1, d2, (float) direction.x, (float) direction.y,
-                            (float) direction.z, (byte) (pos.getType() == Type.MISS ? 32
-                                    : pos.getLocation().distanceToSqr(vec) + 1)));
+                            (float) direction.z, getTrailLength(pos, vec)));
 
             if (pos.getType() != Type.MISS) {
                 final DamageSource dmgSrc = level.damageSources().source(AEDamageTypes.MATTER_CANNON, p);
