@@ -13,6 +13,7 @@ import java.util.OptionalDouble;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 
 import org.lwjgl.opengl.GL11;
@@ -20,7 +21,6 @@ import org.lwjgl.opengl.GL11;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
@@ -231,21 +231,49 @@ public class RenderBlockOutlineHook {
         RenderType renderType = insideBlock ? LINES_BEHIND_BLOCK : RenderType.lines();
         var buffer = buffers.getBuffer(renderType);
         float alpha = insideBlock ? 0.2f : preview ? 0.6f : 0.4f;
+        float color = preview ? 1 : 0;
+        var pose = poseStack.last();
+        var cameraPos = camera.getPosition();
+        double x = pos.getX() - cameraPos.x;
+        double y = pos.getY() - cameraPos.y;
+        double z = pos.getZ() - cameraPos.z;
 
         for (var box : boxes) {
-            var shape = Shapes.create(box);
+            // Keep the empty-box behavior of Shapes.create without building and scanning a voxel grid.
+            if (box.getXsize() < Shapes.EPSILON || box.getYsize() < Shapes.EPSILON || box.getZsize() < Shapes.EPSILON) {
+                continue;
+            }
 
-            LevelRenderer.renderShape(
-                    poseStack,
-                    buffer,
-                    shape,
-                    pos.getX() - camera.getPosition().x,
-                    pos.getY() - camera.getPosition().y,
-                    pos.getZ() - camera.getPosition().z,
-                    preview ? 1 : 0,
-                    preview ? 1 : 0,
-                    preview ? 1 : 0,
-                    alpha);
+            float x0 = (float) (box.minX + x);
+            float y0 = (float) (box.minY + y);
+            float z0 = (float) (box.minZ + z);
+            float x1 = (float) (box.maxX + x);
+            float y1 = (float) (box.maxY + y);
+            float z1 = (float) (box.maxZ + z);
+
+            // Match VoxelShape.forAllEdges order and direction for translucent lines at shared corners.
+            edge(pose, buffer, color, alpha, x0, y0, z0, x0, y0, z1, 0, 0, 1);
+            edge(pose, buffer, color, alpha, x0, y1, z0, x0, y1, z1, 0, 0, 1);
+            edge(pose, buffer, color, alpha, x1, y0, z0, x1, y0, z1, 0, 0, 1);
+            edge(pose, buffer, color, alpha, x1, y1, z0, x1, y1, z1, 0, 0, 1);
+
+            edge(pose, buffer, color, alpha, x0, y0, z0, x0, y1, z0, 0, 1, 0);
+            edge(pose, buffer, color, alpha, x1, y0, z0, x1, y1, z0, 0, 1, 0);
+            edge(pose, buffer, color, alpha, x0, y0, z1, x0, y1, z1, 0, 1, 0);
+            edge(pose, buffer, color, alpha, x1, y0, z1, x1, y1, z1, 0, 1, 0);
+
+            edge(pose, buffer, color, alpha, x0, y0, z0, x1, y0, z0, 1, 0, 0);
+            edge(pose, buffer, color, alpha, x0, y0, z1, x1, y0, z1, 1, 0, 0);
+            edge(pose, buffer, color, alpha, x0, y1, z0, x1, y1, z0, 1, 0, 0);
+            edge(pose, buffer, color, alpha, x0, y1, z1, x1, y1, z1, 1, 0, 0);
         }
+    }
+
+    private static void edge(PoseStack.Pose pose, VertexConsumer buffer, float color, float alpha,
+            float x0, float y0, float z0, float x1, float y1, float z1, float nx, float ny, float nz) {
+        buffer.vertex(pose.pose(), x0, y0, z0).color(color, color, color, alpha).normal(pose.normal(), nx, ny, nz)
+                .endVertex();
+        buffer.vertex(pose.pose(), x1, y1, z1).color(color, color, color, alpha).normal(pose.normal(), nx, ny, nz)
+                .endVertex();
     }
 }
