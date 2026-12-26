@@ -34,7 +34,7 @@ import appeng.menu.locator.MenuLocators;
  * register new terminals.
  */
 public class WUTHandler {
-    private static final int FIXED_UPGRADE_CARD_COUNT = 5;
+    static final int UPGRADES_PER_TERMINAL = 2;
     private static final Object2ObjectOpenHashMap<String, String> TERMINAL_HOTKEYS = new Object2ObjectOpenHashMap<>();
 
     /**
@@ -295,6 +295,6 @@ public class WUTHandler {
     }
 
     public static int getUpgradeCardCount() {
-        return FIXED_UPGRADE_CARD_COUNT;
+        return wirelessTerminals.size() * UPGRADES_PER_TERMINAL;
     }
 }
