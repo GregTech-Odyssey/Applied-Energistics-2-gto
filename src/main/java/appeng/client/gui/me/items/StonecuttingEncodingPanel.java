@@ -72,7 +72,6 @@ public final class StonecuttingEncodingPanel extends EncodingModePanel {
         var startIndex = scrollbar.getCurrentScroll() * COLS;
         var endIndex = startIndex + ROWS * COLS;
 
-        var minecraft = Minecraft.getInstance();
         var selectedRecipe = menu.getStonecuttingRecipeId();
 
         for (int i = startIndex; i < endIndex && i < recipes.size(); ++i) {

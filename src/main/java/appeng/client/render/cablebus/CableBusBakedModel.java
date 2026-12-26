@@ -69,20 +69,6 @@ public class CableBusBakedModel implements IDynamicBakedModel {
     private static final int CACHE_QUAD_COUNT = 5000;
 
     /**
-     * Lookup table to match the spin of a part with an up direction.
-     * <p>
-     * DUNSWE for the facing index, 4 spin values per facing.
-     */
-    private static final Direction[] SPIN_TO_DIRECTION = new Direction[] {
-            Direction.NORTH, Direction.WEST, Direction.SOUTH, Direction.EAST, // DOWN
-            Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, // UP
-            Direction.UP, Direction.WEST, Direction.DOWN, Direction.EAST, // NORTH
-            Direction.UP, Direction.EAST, Direction.DOWN, Direction.WEST, // SOUTH
-            Direction.UP, Direction.SOUTH, Direction.DOWN, Direction.NORTH, // WEST
-            Direction.UP, Direction.NORTH, Direction.DOWN, Direction.SOUTH // EAST
-    };
-
-    /**
      * Used to hold extra ModelData for facade rendering.
      * <p>
      * We can't directly query it in {@link #getQuads(BlockState, Direction, RandomSource, ModelData, RenderType)} as we
