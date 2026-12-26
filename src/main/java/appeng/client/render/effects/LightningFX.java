@@ -21,7 +21,6 @@ package appeng.client.render.effects;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
@@ -31,7 +30,6 @@ import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -133,8 +131,6 @@ public class LightningFX extends TextureSheetParticle {
         double ox = 0;
         double oy = 0;
         double oz = 0;
-
-        final Player p = Minecraft.getInstance().player;
 
         // FIXME: Billboard rotation is not applied to the particle yet,
         // FIXME The old version apparently did this by hand using rX,rZ -> replicate
