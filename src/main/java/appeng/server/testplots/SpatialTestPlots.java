@@ -2,20 +2,16 @@ package appeng.server.testplots;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.AABB;
 
-import appeng.api.implementations.items.ISpatialStorageCell;
 import appeng.blockentity.spatial.SpatialIOPortBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
 import appeng.server.testworld.PlotBuilder;
 import appeng.server.testworld.PlotTestHelper;
-import appeng.spatial.SpatialStoragePlotManager;
 
 public final class SpatialTestPlots {
     private SpatialTestPlots() {
@@ -164,22 +160,5 @@ public final class SpatialTestPlots {
     private static void insertCell(PlotTestHelper helper, BlockPos ioPortPos, ItemStack cell) {
         var spatialIoPort = (SpatialIOPortBlockEntity) helper.getBlockEntity(ioPortPos);
         spatialIoPort.getInternalInventory().insertItem(0, cell, false);
-    }
-
-    private static PlotInfo getPlotInfo(PlotTestHelper helper, BlockPos ioPortPos, ItemStack cell) {
-        helper.check(cell.getItem() instanceof ISpatialStorageCell, "cell is not a spatial cell", ioPortPos);
-        ISpatialStorageCell spatialCell = (ISpatialStorageCell) cell.getItem();
-        var plotId = spatialCell.getAllocatedPlotId(cell);
-        var plot = SpatialStoragePlotManager.INSTANCE.getPlot(plotId);
-        helper.check(plot != null, "plot not found", ioPortPos);
-        return new PlotInfo(
-                SpatialStoragePlotManager.INSTANCE.getLevel(),
-                new AABB(
-                        plot.getOrigin(),
-                        plot.getOrigin().offset(plot.getSize())),
-                plot.getOrigin());
-    }
-
-    record PlotInfo(ServerLevel level, AABB bounds, BlockPos origin) {
     }
 }
