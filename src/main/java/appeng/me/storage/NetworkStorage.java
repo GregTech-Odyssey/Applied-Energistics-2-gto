@@ -458,6 +458,15 @@ public final class NetworkStorage implements MEStorage {
         return rootResult;
     }
 
+    private static final class SharedPickup {
+        final AEKeyLongMap<AEItemKey> added;
+        long used;
+
+        SharedPickup(int drops) {
+            added = new AEKeyLongMap<>(drops);
+        }
+    }
+
     /**
      * Replay the drops in loot order at each mount. Only the unaccepted remainder reaches the next mount, just as in
      * insert. No reservations survive this check.
@@ -479,6 +488,7 @@ public final class NetworkStorage implements MEStorage {
         }
 
         var mounts = getTypeMounts(AEKeyTypes.ITEMS).storages;
+        Reference2ReferenceOpenHashMap<Object, SharedPickup> reservations = null;
         mountsInUse = true;
         try {
             for (var mount : mounts) {
@@ -492,21 +502,40 @@ public final class NetworkStorage implements MEStorage {
                 if (target instanceof CompositeStorage composite) {
                     target = composite.forKeyType(AEKeyTypes.ITEMS);
                 }
+                long capacity = target == null ? -1 : target.getSharedItemCapacity();
+                if (capacity == 0)
+                    continue;
+                SharedPickup shared = null;
+                if (capacity > 0) {
+                    if (reservations == null)
+                        reservations = new Reference2ReferenceOpenHashMap<>(Math.min(mounts.length, keys.length));
+                    var identity = target.getResourceIdentity();
+                    shared = reservations.computeIfAbsent(identity != null ? identity : target,
+                            ignored -> new SharedPickup(keys.length));
+                }
                 var slots = ExternalStorageFacade.pickupSlots(target);
                 BasicCellInventory.PickupSpace space = null;
                 AEItemKey claimed = null;
                 long reserved = 0;
                 for (int i = 0; i < keys.length; i++) {
+                    if (shared != null && shared.used >= capacity)
+                        break;
                     if (remaining[i] == 0)
                         continue;
                     var key = keys[i];
                     // For opaque handlers only one distinct key can claim the same capacity.
                     if (claimed != null && claimed != key)
                         continue;
-                    long accepted = mount.insert(key, reserved + remaining[i], Actionable.SIMULATE, source) - reserved;
+                    long previous = shared == null ? reserved : shared.added.getAmount(key);
+                    long accepted = mount.insert(key, previous + remaining[i], Actionable.SIMULATE, source) - previous;
                     if (accepted <= 0)
                         continue;
-                    if (target instanceof BasicCellInventory cell) {
+                    if (shared != null) {
+                        // Only earlier drops of this key count against its input limit, but all consume space.
+                        accepted = Math.min(accepted, capacity - shared.used);
+                        shared.added.addTo(key, accepted);
+                        shared.used += accepted;
+                    } else if (target instanceof BasicCellInventory cell) {
                         if (space == null)
                             space = cell.new PickupSpace();
                         accepted = space.reserve(key, accepted, source);
