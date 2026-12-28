@@ -461,28 +461,32 @@ public final class BasicCellInventory implements StorageCell {
         private final AEKeyLongMap<AEKey> added = new AEKeyLongMap<>(2);
         private long remaining = getRemainingItemCount();
         private long types = getTotalItemTypes() - getStoredItemTypes();
-        private long reserved;
 
         public long reserve(AEItemKey key, long accepted, IActionSource source) {
-            // External cell implementations can replace insert and keep their own byte accounting.
-            // Probe their shared limit without reading or copying the cell's backing NBT.
-            if (storedAmounts == null) {
-                long count = reserved == 0 ? accepted
-                        : Math.max(0, insert(key, reserved + accepted, Actionable.SIMULATE, source) - reserved);
-                reserved += count;
-                return count;
-            }
-            long current = storedAmounts.getLong(key) + added.getLong(key);
             if (hasVoidUpgrade && isPreformatted())
                 return accepted;
-            if (current == 0) {
-                long cost = (long) getBytesPerType() * keyType.getAmountPerByte();
-                if (types <= 0 || remaining <= cost)
+            long previous = added.getAmount(key);
+            // External cells account for shared capacity in getRemainingItemCount(). Only earlier
+            // drops of this key count against its distribution limit.
+            long room;
+            if (storedAmounts == null) {
+                if (hasVoidUpgrade && previous == 0 && remaining == 0
+                        && extract(key, 1, Actionable.SIMULATE, source) == 0)
                     return 0;
-                types--;
-                remaining -= cost;
+                room = previous == 0 && !hasVoidUpgrade ? accepted
+                        : Math.max(0, innerInsert(key, previous + accepted, Actionable.SIMULATE) - previous);
+            } else {
+                long current = storedAmounts.getAmount(key) + previous;
+                if (current == 0) {
+                    long cost = (long) getBytesPerType() * keyType.getAmountPerByte();
+                    if (types <= 0 || remaining <= cost)
+                        return 0;
+                    types--;
+                    remaining -= cost;
+                }
+                room = Math.max(0, maxItemsPerType - current);
             }
-            long count = Math.min(accepted, Math.clamp(remaining, 0, maxItemsPerType - current));
+            long count = Math.min(accepted, Math.min(remaining, room));
             remaining -= count;
             added.addTo(key, count);
             return hasVoidUpgrade ? accepted : count;
@@ -508,7 +512,9 @@ public final class BasicCellInventory implements StorageCell {
         }
 
         // Apply max items per type
-        remainingItemCount = Math.clamp(remainingItemCount, 0, this.maxItemsPerType - currentAmount);
+        remainingItemCount = Math.min(remainingItemCount, this.maxItemsPerType - currentAmount);
+        if (remainingItemCount <= 0)
+            return 0;
 
         if (amount > remainingItemCount) {
             amount = remainingItemCount;

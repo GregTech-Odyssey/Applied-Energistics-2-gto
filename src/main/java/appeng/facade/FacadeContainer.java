@@ -25,11 +25,12 @@ import org.apache.commons.lang3.StringUtils;
 
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
 
 import appeng.api.implementations.items.IFacadeItem;
 import appeng.api.parts.IFacadeContainer;
@@ -132,8 +133,14 @@ public class FacadeContainer implements IFacadeContainer {
                 if ((stateSides & ix) != 0) {
                     var state = Block.stateById(out.readVarInt());
                     if (!facade.isEmpty() && state.getBlock() == Block.byItem(Item.byId(id))) {
-                        var props = NbtUtils.writeBlockState(state).getCompound("Properties");
-                        facade.getOrCreateTag().put(FacadeItem.NBT_STATE_PROPS, props);
+                        var defaults = state.getBlock().defaultBlockState();
+                        var props = new CompoundTag();
+                        for (var property : state.getProperties()) {
+                            writeChangedProperty(props, state, defaults, property);
+                        }
+                        if (!props.isEmpty()) {
+                            facade.getOrCreateTag().put(FacadeItem.NBT_STATE_PROPS, props);
+                        }
                     }
                 }
                 var previous = this.storage.getFacade(side);
@@ -151,6 +158,14 @@ public class FacadeContainer implements IFacadeContainer {
         }
 
         return changed;
+    }
+
+    private static <T extends Comparable<T>> void writeChangedProperty(CompoundTag props, BlockState state,
+            BlockState defaults, Property<T> property) {
+        var value = state.getValue(property);
+        if (!value.equals(defaults.getValue(property))) {
+            props.putString(property.getName(), property.getName(value));
+        }
     }
 
     @Override
