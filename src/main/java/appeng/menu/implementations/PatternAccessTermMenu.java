@@ -195,7 +195,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
     }
 
     private void handleBatchMove(String payload) {
-        if (isClientSide() || payload == null || payload.isEmpty()) {
+        if (isClientSide() || !isValidMenu() || payload == null || payload.isEmpty()) {
             return;
         }
         int sep = payload.indexOf(';');
@@ -294,9 +294,11 @@ public class PatternAccessTermMenu extends AEBaseMenu {
 
         // Pre-reserve target empty slots before mutating any inventory.
         var targetInv = target.server;
-        var filter = new PatternSlotFilter();
-        var reservedTargetSlots = new IntArrayList(moveCount);
         int targetSize = targetInv.size();
+        if (moveCount > targetSize) {
+            rejectBatchMove();
+            return;
+        }
         if (outputs != null) {
             for (int slot = 0; slot < targetSize; slot++) {
                 var existing = targetInv.getStackInSlot(slot);
@@ -309,14 +311,20 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 }
             }
         }
+        var targetSlots = new int[moveCount];
+        var reserved = new boolean[targetSize];
+        int firstCandidate = 0;
         for (int i = 0; i < moveCount; i++) {
             var stack = srcStacks.get(i);
             int foundSlot = -1;
-            for (int s = 0; s < targetSize; s++) {
-                if (reservedTargetSlots.contains(s))
+            for (int s = firstCandidate; s < targetSize; s++) {
+                if (reserved[s] || !targetInv.getStackInSlot(s).isEmpty()) {
+                    if (s == firstCandidate)
+                        firstCandidate++;
                     continue;
-                if (targetInv.getStackInSlot(s).isEmpty() && filter.allowInsert(targetInv, s, stack)
-                        && targetInv.insertItem(s, stack, true).isEmpty()) {
+                }
+                // A slot that rejects this pattern may accept a later one.
+                if (targetInv.insertItem(s, stack, true).isEmpty()) {
                     foundSlot = s;
                     break;
                 }
@@ -326,7 +334,8 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 rejectBatchMove();
                 return;
             }
-            reservedTargetSlots.add(foundSlot);
+            reserved[foundSlot] = true;
+            targetSlots[i] = foundSlot;
         }
 
         int writtenTargets = 0;
@@ -345,7 +354,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 } else if (!ItemStack.matches(source.extractItem(slot, 1, false), stack)) {
                     throw new IllegalStateException("Pattern extraction failed");
                 }
-                int dstSlot = reservedTargetSlots.getInt(i);
+                int dstSlot = targetSlots[i];
                 if (!targetInv.getStackInSlot(dstSlot).isEmpty()) {
                     throw new IllegalStateException("Pattern destination changed during move");
                 }
@@ -360,14 +369,27 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             for (int i = clearedSources - 1; i >= 0; i--) {
                 var source = srcTrackers.get(i);
                 var stack = srcStacks.get(i);
-                int dstSlot = reservedTargetSlots.getInt(i);
+                int dstSlot = targetSlots[i];
                 if (i < writtenTargets && !restoreSlot(targetInv, dstSlot, stack, ItemStack.EMPTY, target.container)
                         && ItemStack.matches(targetInv.getStackInSlot(dstSlot), stack)) {
                     // The pattern is still in the destination. Restoring it as well would duplicate it.
                     continue;
                 }
                 if (!restoreSlot(source.server, srcSlots.getInt(i), ItemStack.EMPTY, stack, source.container)) {
-                    getPlayer().getInventory().placeItemBackInInventory(stack);
+                    getPlayer().getInventory().placeItemBackInInventory(stack.copy());
+                }
+            }
+            // Only publish changes that survived rollback, after all slots have been restored.
+            for (int i = 0; i < clearedSources; i++) {
+                var source = srcTrackers.get(i);
+                int slot = srcSlots.getInt(i);
+                if (source.server instanceof BatchInventory
+                        && !ItemStack.matches(source.server.getStackInSlot(slot), srcStacks.get(i))) {
+                    commitPattern(source, slot);
+                }
+                if (i < writtenTargets && targetInv instanceof BatchInventory
+                        && !targetInv.getStackInSlot(targetSlots[i]).isEmpty()) {
+                    commitPattern(target, targetSlots[i]);
                 }
             }
             AELog.warn("Failed batch pattern move to container %s", target.container);
@@ -381,7 +403,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         // Machine callbacks may refund inputs or clear pending output and cannot be rolled back.
         for (int i = 0; i < moveCount; i++) {
             commitPattern(srcTrackers.get(i), srcSlots.getInt(i));
-            commitPattern(target, reservedTargetSlots.getInt(i));
+            commitPattern(target, targetSlots[i]);
         }
         updatePatterns = true;
         broadcastPatternChange();

@@ -455,6 +455,9 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
             int observed = this.lastObservedSlot;
             if (observed >= 0 && observed < slotCount) {
                 totalExtracted = extractFromHandler(handler, observed, itemKey, amount, mode);
+                if (totalExtracted >= amount) {
+                    return totalExtracted;
+                }
             }
             var candidates = indexValid ? activeSlots.get(itemKey) : null;
             // Handler callbacks may refresh the inventory twice, recycling even the active buffer.
@@ -585,7 +588,8 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         public void getAvailableStacks(KeyCounter out, boolean extractableOnly) {
             var handler = this.handler;
             var slots = handler.getSlots();
-            boolean buildIndex = slots >= INDEX_MIN_SLOTS && !readingIndex;
+            boolean buildIndex = slots >= INDEX_MIN_SLOTS && !readingIndex
+                    && !(handler instanceof MEStorageItemHandler);
             AEKeyObjectMap<AEItemKey, IntArrayList> target = null;
             if (buildIndex) {
                 target = this.rebuildSlots;
