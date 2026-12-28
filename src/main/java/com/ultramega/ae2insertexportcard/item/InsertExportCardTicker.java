@@ -1,5 +1,6 @@
 package com.ultramega.ae2insertexportcard.item;
 
+import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -56,19 +57,92 @@ public final class InsertExportCardTicker {
     private static final int CRAFT_SUBMIT_COOLDOWN_TICKS = 5;
     private static final CardConfig[] EMPTY_CARDS = new CardConfig[0];
 
-    // 按终端 ItemStack 隔离卡配置与合成状态（仅在服务端主线程访问）；值不持有 ItemStack/Player 引用，终端回收时自动释放。
+    // 按终端 ItemStack 隔离卡配置与合成状态（仅在服务端主线程访问）；值不能强引用终端或玩家。
     private static final WeakHashMap<ItemStack, TerminalState> STATES = new WeakHashMap<>();
 
     // 宿主缓存归属服务端玩家生命周期，在登出、实体替换与停服事件中显式清理，避免反向强引用 STATES 弱键。
     private static final Reference2ObjectOpenHashMap<ServerPlayer, HostCache> HOST_CACHE = new Reference2ObjectOpenHashMap<>();
 
     private static final class TerminalState {
+        final WeakReference<ServerPlayer> owner;
         // AppEngInternalInventory.writeToNBT 每次修改升级栏都会创建新的 ListTag，引用比较即可精确感知变更。
         @Nullable
         ListTag cachedUpgradesTag;
         CardConfig[] cachedCards = EMPTY_CARDS;
         @Nullable
         AEKeyObjectMap<AEKey, CraftState> craftStates;
+        @Nullable
+        WeakReference<IGrid> linkedGrid;
+
+        TerminalState(ServerPlayer player) {
+            owner = new WeakReference<>(player);
+        }
+
+        void clearCrafts() {
+            if (craftStates != null) {
+                for (var state : craftStates.values()) {
+                    if (state.future != null) {
+                        state.future.cancel(false);
+                    }
+                }
+                craftStates = null;
+            }
+        }
+
+        boolean bindGrid(IGrid grid) {
+            if (linkedGrid != null && linkedGrid.refersTo(grid)) {
+                return false;
+            }
+            clearCrafts();
+            linkedGrid = new WeakReference<>(grid);
+            return true;
+        }
+
+        void detach(ItemStack stack) {
+            clearCrafts();
+            linkedGrid = null;
+            var player = owner.get();
+            if (player != null) {
+                var cached = HOST_CACHE.get(player);
+                if (cached != null && cached.host.getItemStack() == stack) {
+                    HOST_CACHE.remove(player);
+                }
+            }
+        }
+
+        void updateCards(ListTag tagList) {
+            cachedCards = parseCards(tagList);
+            cachedUpgradesTag = tagList;
+            if (craftStates == null || cachedCards.length == 0) {
+                return;
+            }
+            // 配置可能改变请求数量。撤回旧计算，仍在输出的物品保留已提交任务和冷却。
+            for (var it = craftStates.iterator(); it.hasNext();) {
+                var entry = it.next();
+                var future = entry.getValue().future;
+                if (future != null) {
+                    future.cancel(false);
+                    it.remove();
+                } else if (!exportsWithCrafting(entry.getKey())) {
+                    it.remove();
+                }
+            }
+        }
+
+        private boolean exportsWithCrafting(AEKey what) {
+            for (var card : cachedCards) {
+                if (card.isInsertUpgrade || !card.craftingInstalled) {
+                    continue;
+                }
+                for (int selected : card.selectedInventorySlots) {
+                    if (selected > 0 && selected <= card.filterConfig.size()
+                            && card.filterConfig.getKey(selected - 1) == what) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
     }
 
     private static final class HostCache {
@@ -112,12 +186,17 @@ public final class InsertExportCardTicker {
 
     private static final class CraftState {
         @Nullable
-        IGrid grid;
-        @Nullable
         Future<ICraftingPlan> future;
         @Nullable
         ICraftingLink activeLink;
         long cooldownUntilTick;
+
+        boolean hasActiveLink() {
+            if (activeLink != null && (activeLink.isDone() || activeLink.isCanceled())) {
+                activeLink = null;
+            }
+            return activeLink != null;
+        }
     }
 
     private InsertExportCardTicker() {
@@ -126,11 +205,22 @@ public final class InsertExportCardTicker {
     public static void removePlayer(Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
             HOST_CACHE.remove(serverPlayer);
+            for (var it = STATES.values().iterator(); it.hasNext();) {
+                var state = it.next();
+                if (state.owner.refersTo(serverPlayer)) {
+                    state.clearCrafts();
+                    it.remove();
+                }
+            }
         }
     }
 
     public static void clearHosts() {
         HOST_CACHE.clear();
+        for (var state : STATES.values()) {
+            state.clearCrafts();
+        }
+        STATES.clear();
     }
 
     public static void tick(WirelessTerminalItem terminalItem, ItemStack stack, Level level,
@@ -139,46 +229,54 @@ public final class InsertExportCardTicker {
             return;
         }
         CompoundTag rootTag = stack.getTag();
-        if (rootTag == null || !rootTag.contains("upgrades", Tag.TAG_LIST)) {
-            return;
-        }
-
-        ListTag tagList = rootTag.getList("upgrades", Tag.TAG_COMPOUND);
-        if (tagList.isEmpty()) {
+        if (rootTag == null || !(rootTag.get("upgrades") instanceof ListTag tagList) || tagList.isEmpty()
+                || tagList.getElementType() != Tag.TAG_COMPOUND) {
+            var removed = STATES.remove(stack);
+            if (removed != null) {
+                removed.detach(stack);
+            }
             return;
         }
 
         TerminalState state = STATES.get(stack);
-        if (state == null) {
-            state = new TerminalState();
+        if (state == null || !state.owner.refersTo(player)) {
+            if (state != null) {
+                state.detach(stack);
+            }
+            state = new TerminalState(player);
             STATES.put(stack, state);
         }
         if (state.cachedUpgradesTag != tagList) {
-            state.cachedUpgradesTag = tagList;
-            state.cachedCards = parseCards(tagList);
+            state.updateCards(tagList);
+            if (state.cachedCards.length == 0) {
+                state.detach(stack);
+            }
         }
         CardConfig[] cards = state.cachedCards;
         if (cards.length == 0) {
             return;
         }
-
         if (terminalItem.getAECurrentPower(stack) <= 0) {
+            state.detach(stack);
             return;
         }
         IGrid grid = terminalItem.getLinkedGrid(stack, level, null);
         if (grid == null || grid.getStorageService() == null) {
+            state.detach(stack);
             return;
         }
 
+        boolean gridChanged = state.bindGrid(grid);
         HostCache hostCache = HOST_CACHE.get(player);
         WirelessTerminalMenuHost host;
-        if (hostCache != null && hostCache.slotId == slotId && hostCache.upgradesTag == tagList
+        if (!gridChanged && hostCache != null && hostCache.slotId == slotId && hostCache.upgradesTag == tagList
                 && hostCache.host.getItemStack() == stack) {
             host = hostCache.host;
         } else {
             if (!(terminalItem.getMenuHost(player, slotId, stack,
                     null) instanceof WirelessTerminalMenuHost menuHost)) {
                 HOST_CACHE.remove(player);
+                state.clearCrafts();
                 return;
             }
             host = menuHost;
@@ -191,11 +289,13 @@ public final class InsertExportCardTicker {
             }
         }
         if (!host.rangeCheck()) {
+            state.clearCrafts();
             return;
         }
 
         var node = host.getActionableNode();
         if (node == null) {
+            state.clearCrafts();
             return;
         }
 
@@ -559,13 +659,7 @@ public final class InsertExportCardTicker {
         return null;
     }
 
-    private static boolean isAlreadyCrafting(ICraftingService craftingService, @Nullable CraftState state, AEKey what) {
-        if (state != null && state.activeLink != null) {
-            if (!state.activeLink.isDone() && !state.activeLink.isCanceled()) {
-                return true;
-            }
-            state.activeLink = null;
-        }
+    private static boolean isAlreadyCrafting(ICraftingService craftingService, AEKey what) {
         if (craftingService.getRequestedAmount(what) > 0) {
             return true;
         }
@@ -582,23 +676,20 @@ public final class InsertExportCardTicker {
     }
 
     private static void pollPendingCrafts(TerminalState terminalState, IGrid grid, Level level) {
-        AEKeyObjectMap<AEKey, CraftState> craftStates = terminalState.craftStates;
+        var craftStates = terminalState.craftStates;
         if (craftStates == null || craftStates.isEmpty()) {
             return;
         }
         var craftingService = grid.getCraftingService();
         long now = level.getGameTime();
-        for (var entry : craftStates) {
+        for (var it = craftStates.iterator(); it.hasNext();) {
+            var entry = it.next();
             AEKey what = entry.getKey();
             CraftState state = entry.getValue();
             if (state.future == null) {
-                continue;
-            }
-            if (state.grid != grid) {
-                state.future.cancel(false);
-                state.future = null;
-                state.grid = null;
-                state.activeLink = null;
+                if (!state.hasActiveLink() && now >= state.cooldownUntilTick) {
+                    it.remove();
+                }
                 continue;
             }
             if (!state.future.isDone()) {
@@ -606,7 +697,8 @@ public final class InsertExportCardTicker {
             }
             Future<ICraftingPlan> doneFuture = state.future;
             state.future = null;
-            if (doneFuture.isCancelled() || isAlreadyCrafting(craftingService, state, what)) {
+            if (doneFuture.isCancelled() || isAlreadyCrafting(craftingService, what)) {
+                it.remove();
                 continue;
             }
             try {
@@ -630,13 +722,13 @@ public final class InsertExportCardTicker {
 
     private static void tryRequestCraft(TerminalState terminalState, IGrid grid, Level level, AEKey what, int size) {
         long now = level.getGameTime();
-        AEKeyObjectMap<AEKey, CraftState> craftStates = terminalState.craftStates;
+        var craftStates = terminalState.craftStates;
         CraftState state = craftStates != null ? craftStates.get(what) : null;
-        if (state != null && (state.future != null || now < state.cooldownUntilTick)) {
+        if (state != null && (state.future != null || now < state.cooldownUntilTick || state.hasActiveLink())) {
             return;
         }
         var craftingService = grid.getCraftingService();
-        if (!craftingService.isCraftable(what) || isAlreadyCrafting(craftingService, state, what)) {
+        if (!craftingService.isCraftable(what) || isAlreadyCrafting(craftingService, what)) {
             return;
         }
         if (craftStates == null) {
@@ -648,7 +740,6 @@ public final class InsertExportCardTicker {
             craftStates.put(what, state);
         }
         var src = new MachineSource(grid::getPivot);
-        state.grid = grid;
         state.future = craftingService.beginCraftingCalculation(level, () -> src, what, size,
                 CalculationStrategy.CRAFT_LESS);
     }

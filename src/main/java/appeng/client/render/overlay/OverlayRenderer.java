@@ -34,7 +34,7 @@ import net.minecraft.world.level.ChunkPos;
  */
 public class OverlayRenderer {
 
-    private IOverlayDataSource source;
+    final IOverlayDataSource source;
 
     OverlayRenderer(IOverlayDataSource source) {
         this.source = source;
@@ -65,8 +65,9 @@ public class OverlayRenderer {
         // Render around a whole chunk
         float x1 = 0f;
         float x2 = 16f;
-        float y1 = source.getOverlaySourceLocation().getLevel().getMinBuildHeight();
-        float y2 = source.getOverlaySourceLocation().getLevel().getMaxBuildHeight();
+        var level = source.getOverlayBlockEntity().getLevel();
+        float y1 = level.getMinBuildHeight();
+        float y2 = level.getMaxBuildHeight();
         float z1 = 0f;
         float z2 = 16f;
 
