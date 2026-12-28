@@ -4,8 +4,6 @@ import static appeng.integration.modules.jeirei.TransferHelper.BLUE_SLOT_HIGHLIG
 import static appeng.integration.modules.jeirei.TransferHelper.RED_SLOT_HIGHLIGHT_COLOR;
 
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -21,7 +19,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
@@ -60,8 +57,6 @@ public abstract class AbstractRecipeHandler<T extends AEBaseMenu> implements Sta
         t.setDaemon(true);
         return t;
     });
-    protected static volatile EmiPlayerInventory cachedInventory = null;
-    private static volatile AbstractContainerMenu cachedMenu = null;
     protected static final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
 
     public AbstractRecipeHandler(Class<T> containerClass) {
@@ -92,42 +87,37 @@ public abstract class AbstractRecipeHandler<T extends AEBaseMenu> implements Sta
 
     @Override
     public EmiPlayerInventory getInventory(AbstractContainerScreen<T> screen) {
-        if (!AEConfig.instance().isExposeNetworkInventoryExternal()) {
+        if (!AEConfig.instance().isExposeNetworkInventoryExternal()
+                || !(screen.getMenu() instanceof MEStorageMenu menu)) {
             return StandardRecipeHandler.super.getInventory(screen);
         }
-        var currentMenu = screen.getMenu();
-        if (cachedMenu != currentMenu) {
-            cachedMenu = currentMenu;
-            cachedInventory = null;
-        }
-        EmiPlayerInventory local = cachedInventory;
+        var target = menu.getEmiInventory();
+        var local = target.get();
 
         if (refreshInProgress.compareAndSet(false, true)) {
-            List<EmiStack> preCollected = new ObjectArrayList<>();
-            preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_HOTBAR));
-            preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_INVENTORY));
-            addToEmiInventory(screen, preCollected);
-            Collection<GridInventoryEntry> allStacksFromScreen = Collections.emptyList();
-            if (currentMenu instanceof MEStorageMenu menu) {
+            try {
+                List<EmiStack> preCollected = new ObjectArrayList<>();
+                preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_HOTBAR));
+                preCollected.addAll(InventoryUtils.getStacks(screen, SlotSemantics.PLAYER_INVENTORY));
+                addToEmiInventory(screen, preCollected);
                 var repo = menu.getClientRepo();
-                if (repo != null) {
-                    allStacksFromScreen = repo.getAllEntries();
-                }
-            }
-            final var allStacksFromScreenFinal = ImmutableSet.copyOf(allStacksFromScreen);
-            final var targetMenu = currentMenu;
-            executorService.submit(() -> {
-                try {
-                    preCollected.addAll(InventoryUtils.getExistingStacks(allStacksFromScreenFinal));
-                    if (cachedMenu == targetMenu) {
-                        cachedInventory = new EmiPlayerInventory(preCollected);
+                var entries = repo == null ? ImmutableSet.<GridInventoryEntry>of()
+                        : ImmutableSet.copyOf(repo.getAllEntries());
+                executorService.submit(() -> {
+                    try {
+                        preCollected.addAll(InventoryUtils.getExistingStacks(entries));
+                        target.set(new EmiPlayerInventory(preCollected));
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    } finally {
+                        refreshInProgress.set(false);
                     }
-                } catch (Exception e) {
-                    e.printStackTrace();
-                } finally {
-                    refreshInProgress.set(false);
-                }
-            });
+                });
+            } catch (RuntimeException | Error failure) {
+                // No worker owns the refresh flag if collection or submission failed.
+                refreshInProgress.set(false);
+                throw failure;
+            }
         }
 
         if (local != null) {

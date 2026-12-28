@@ -91,7 +91,6 @@ public abstract class EncodingFormat {
     private static final int MATERIAL_SHIFT = GEOMETRY_SHIFT + GeometryHelper.FLAG_BIT_COUNT;
     private static final int MATERIAL_MASK = Mth.smallestEncompassingPowerOfTwo(1) - 1;
     private static final int MATERIAL_BIT_COUNT = Integer.bitCount(MATERIAL_MASK);
-    private static final int MATERIAL_INVERSE_MASK = ~(MATERIAL_MASK << MATERIAL_SHIFT);
 
     static {
         Preconditions.checkArgument(MATERIAL_SHIFT + MATERIAL_BIT_COUNT <= 32,

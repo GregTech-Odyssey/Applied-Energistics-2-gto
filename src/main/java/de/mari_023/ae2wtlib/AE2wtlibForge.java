@@ -18,6 +18,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.InterModEnqueueEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -44,6 +45,9 @@ public class AE2wtlibForge {
         }
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
         RECIPES.register(modEventBus);
+        // ExtendedAE 在 common setup 中注册终端，此后才能确定万能终端的能源卡上限。
+        modEventBus
+                .addListener((InterModEnqueueEvent event) -> event.enqueueWork(UpgradeHelper::addUniversalEnergyCards));
         modEventBus.addListener((RegisterEvent event) -> {
             if (event.getRegistryKey().equals(ForgeRegistries.MENU_TYPES.getRegistryKey())) {
                 AE2wtlib.registerMenus();

@@ -109,8 +109,15 @@ public final class NetworkStorage implements MEStorage {
     // 改变的实现都必须调用 markTopologyChanged()，否则这里会继续用旧列表。
     private final Int2ObjectArrayMap<TypeMounts> storageByType = new Int2ObjectArrayMap<>();
     private long storageByTypeVersion = -1;
+    private final Consumer<MEStorage> onUnmount;
 
     public NetworkStorage() {
+        this(storage -> {
+        });
+    }
+
+    public NetworkStorage(Consumer<MEStorage> onUnmount) {
+        this.onUnmount = onUnmount;
         this.priorityInventory = new ObjectArrayList<>();
         this.storages = new Reference2ReferenceOpenHashMap<>();
         this.storages.defaultReturnValue(NetworkStorage.class);
@@ -189,7 +196,9 @@ public final class NetworkStorage implements MEStorage {
                 }
                 priorityInventory.removeIf(obj -> obj.storage == inventory);
                 networkLinks.remove(inventory);
+                storageByType.clear();
                 StorageQuery.topologyChanged();
+                onUnmount.accept(inventory);
                 inventory.onUnmount(this);
             }
         }

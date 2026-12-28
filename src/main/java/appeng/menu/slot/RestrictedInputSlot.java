@@ -178,6 +178,11 @@ public class RestrictedInputSlot extends AppEngSlot {
     }
 
     @Override
+    public float getOpacityOfIcon() {
+        return this.which == PlacableItemType.PROVIDER_PATTERN ? 0.4f : super.getOpacityOfIcon();
+    }
+
+    @Override
     public ItemStack getDisplayStack() {
         // If the slot only takes encoded patterns, show the encoded item instead
         if (isRemote() && (this.which == PlacableItemType.ENCODED_PATTERN
@@ -226,7 +231,7 @@ public class RestrictedInputSlot extends AppEngSlot {
         /**
          * An encoded pattern from any mod (AE2 or otherwise). Delegates to AE2 API to identify such items.
          */
-        PROVIDER_PATTERN(Icon.BACKGROUND_BLANK_PATTERN),
+        PROVIDER_PATTERN(Icon.BACKGROUND_ENCODED_PATTERN),
         ENCODED_PATTERN(Icon.BACKGROUND_ENCODED_PATTERN),
         PATTERN(Icon.BACKGROUND_BLANK_PATTERN),
         BLANK_PATTERN(Icon.BACKGROUND_BLANK_PATTERN),

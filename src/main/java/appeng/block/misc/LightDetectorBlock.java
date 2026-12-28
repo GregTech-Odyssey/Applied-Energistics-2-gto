@@ -112,12 +112,6 @@ public class LightDetectorBlock extends AEBaseEntityBlock<LightDetectorBlockEnti
         return Shapes.empty();
     }
 
-    private void dropTorch(Level level, BlockPos pos) {
-        final BlockState prev = level.getBlockState(pos);
-        level.destroyBlock(pos, true);
-        level.sendBlockUpdated(pos, prev, level.getBlockState(pos), 3);
-    }
-
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         var facing = state.getValue(FACING);

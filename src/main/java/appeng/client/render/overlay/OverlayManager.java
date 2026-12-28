@@ -25,9 +25,11 @@ import java.util.Objects;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource.BufferSource;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import appeng.api.util.DimensionalBlockPos;
@@ -43,6 +45,13 @@ public class OverlayManager {
 
     public static OverlayManager getInstance() {
         return INSTANCE;
+    }
+
+    @SubscribeEvent
+    public void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ClientLevel level) {
+            overlayHandlers.values().removeIf(handler -> handler.source.getOverlayBlockEntity().getLevel() == level);
+        }
     }
 
     @SubscribeEvent
@@ -62,9 +71,9 @@ public class OverlayManager {
         Vec3 projectedView = minecraft.gameRenderer.getMainCamera().getPosition();
         poseStack.translate(-projectedView.x, -projectedView.y, -projectedView.z);
 
-        for (var entry : overlayHandlers.entrySet()) {
-            if (entry.getKey().getLevel() == minecraft.level) {
-                entry.getValue().render(poseStack, buffer);
+        for (var handler : overlayHandlers.values()) {
+            if (handler.source.getOverlayBlockEntity().getLevel() == minecraft.level) {
+                handler.render(poseStack, buffer);
                 rendered = true;
             }
         }
@@ -86,10 +95,15 @@ public class OverlayManager {
     }
 
     public boolean isShowing(IOverlayDataSource source) {
-        return overlayHandlers.containsKey(source.getOverlaySourceLocation());
+        var handler = overlayHandlers.get(source.getOverlaySourceLocation());
+        return handler != null && handler.source == source;
     }
 
     public void removeHandlers(IOverlayDataSource source) {
-        overlayHandlers.remove(source.getOverlaySourceLocation());
+        var pos = source.getOverlaySourceLocation();
+        var handler = overlayHandlers.get(pos);
+        if (handler != null && handler.source == source) {
+            overlayHandlers.remove(pos);
+        }
     }
 }

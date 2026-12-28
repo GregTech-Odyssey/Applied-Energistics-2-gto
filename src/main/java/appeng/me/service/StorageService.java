@@ -18,6 +18,7 @@
 
 package appeng.me.service;
 
+import java.lang.ref.WeakReference;
 import java.util.*;
 
 import com.google.common.base.Preconditions;
@@ -78,13 +79,13 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
      */
     private final Reference2ObjectOpenHashMap<IGridNode, StackWatcher<IStorageWatcherNode>> watchers = new Reference2ObjectOpenHashMap<>();
     private final Reference2ObjectOpenHashMap<MEStorage, MountContent> mountContents = new Reference2ObjectOpenHashMap<>();
+    private final ObjectArrayList<MountContent> detachedMounts = new ObjectArrayList<>();
     private final AEKeySet<AEKey> pendingWatcherKeys = new AEKeySet<>();
     private KeyCounter mountScratch = new KeyCounter();
     private final AEKeyBigMap<AEKey> oversizedTotals = new AEKeyBigMap<>();
     private boolean mountsSynced;
     private boolean fullWatcherUpdate = true;
     private boolean trackKeys;
-    private int mountEpoch;
     private final int tickOffset = hashCode() % 10;
 
     private static final int JOURNAL_MIN_KEYS = 1024;
@@ -108,12 +109,26 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
         KeyCounter content = new KeyCounter();
         long version = -1;
-        int epoch;
         boolean journaled;
     }
 
     public StorageService() {
-        this.storage = new NetworkStorage();
+        // 外部可长期持有 getInventory()，卸载回调不能反向保留整个服务和监听者。
+        var owner = new WeakReference<>(this);
+        this.storage = new NetworkStorage(inventory -> {
+            var service = owner.get();
+            if (service != null) {
+                service.onUnmount(inventory);
+            }
+        });
+    }
+
+    private void onUnmount(MEStorage inventory) {
+        var mount = mountContents.remove(inventory);
+        if (mount != null) {
+            // 立即释放挂载对象。已发布的库存本 tick 保持不变，下次刷新再扣除旧快照。
+            detachedMounts.add(mount);
+        }
     }
 
     @Override
@@ -138,24 +153,18 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         if (interestManager.isEmpty()) {
             fullWatcherUpdate = true;
         }
-        int epoch = ++mountEpoch;
-        storage.readMounts(inventory -> refreshMount(inventory, epoch));
-        if (mountContents.size() > 0) {
-            for (var it = mountContents.values().iterator(); it.hasNext();) {
-                var mount = it.next();
-                if (mount.epoch == epoch) {
-                    continue;
-                }
-                for (var entry : mount.content) {
-                    adjustCached(entry.getKey(), -entry.getLongValue());
-                }
-                it.remove();
+        while (!detachedMounts.isEmpty()) {
+            var mount = detachedMounts.pop();
+            for (var entry : mount.content) {
+                adjustCached(entry.getKey(), -entry.getLongValue());
             }
         }
+        storage.readMounts(this::refreshMount);
     }
 
     private void rebuildCachedStacks() {
         mountContents.clear();
+        detachedMounts.clear();
         pendingWatcherKeys.clear();
         fullWatcherUpdate = true;
         cachedAvailableStacks.clear();
@@ -164,18 +173,9 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             mountsSynced = false;
             storage.getAvailableStacks(cachedAvailableStacks);
         } else {
-            int epoch = ++mountEpoch;
-            storage.readMounts(inventory -> {
-                var mount = new MountContent();
-                mount.epoch = epoch;
-                long version = inventory.getChangeVersion();
-                inventory.getAvailableStacks(mount.content);
-                mount.version = version;
-                mount.journaled = armJournal(inventory, version, mount.content.size());
-                mountContents.put(inventory, mount);
-                cachedAvailableStacks.addAll(mount.content);
-            });
-            mountsSynced = true;
+            storage.readMounts(inventory -> cachedAvailableStacks.addAll(readMount(inventory).content));
+            // 读取期间发生卸载时，本轮总数仍包括已移除的快照，下次刷新重新核算溢出量。
+            mountsSynced = detachedMounts.isEmpty();
             for (var entry : cachedAvailableStacks) {
                 if (entry.getLongValue() == Long.MAX_VALUE) {
                     var total = new U126();
@@ -192,22 +192,25 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         cachedAvailableStacks.removeEmptySubmaps();
     }
 
-    private void refreshMount(MEStorage inventory, int epoch) {
+    private MountContent readMount(MEStorage inventory) {
+        var mount = new MountContent();
+        // 先登记，保证读取过程中发生的卸载也能移除该条目。
+        mountContents.put(inventory, mount);
+        long version = inventory.getChangeVersion();
+        inventory.getAvailableStacks(mount.content);
+        mount.version = version;
+        mount.journaled = armJournal(inventory, version, mount.content.size());
+        return mount;
+    }
+
+    private void refreshMount(MEStorage inventory) {
         var mount = mountContents.get(inventory);
         if (mount == null) {
-            mount = new MountContent();
-            mount.epoch = epoch;
-            long version = inventory.getChangeVersion();
-            inventory.getAvailableStacks(mount.content);
-            mount.version = version;
-            mount.journaled = armJournal(inventory, version, mount.content.size());
-            mountContents.put(inventory, mount);
-            for (var entry : mount.content) {
+            for (var entry : readMount(inventory).content) {
                 adjustCached(entry.getKey(), entry.getLongValue());
             }
             return;
         }
-        mount.epoch = epoch;
         long version = inventory.getChangeVersion();
         if (version >= 0 && version == mount.version) {
             return;

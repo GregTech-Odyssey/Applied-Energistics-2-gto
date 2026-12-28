@@ -157,7 +157,12 @@ public class MEStorageScreen<C extends MEStorageMenu>
         List<Slot> viewCellSlots = menu.getSlots(SlotSemantics.VIEW_CELL);
         this.supportsViewCells = !viewCellSlots.isEmpty();
 
-        List<ScrollableUpgradesPanel.SlotGroup> sideGroups = new ArrayList<>(3);
+        var sideGroups = new ArrayList<ScrollableUpgradesPanel.SlotGroup>(3);
+        if (this.supportsViewCells) {
+            sideGroups.add(new ScrollableUpgradesPanel.SlotGroup(
+                    viewCellSlots,
+                    ScrollableUpgradesPanel.constantTooltip(GuiText.TerminalViewCellsTooltip.text())));
+        }
         List<Slot> upgradeSlots = menu.getSlots(SlotSemantics.UPGRADE);
         if (!upgradeSlots.isEmpty()) {
             sideGroups.add(ScrollableUpgradesPanel.SlotGroup.ofUpgrades(upgradeSlots, menu.getHost()));
@@ -168,11 +173,6 @@ public class MEStorageScreen<C extends MEStorageMenu>
                     singularitySlots,
                     ScrollableUpgradesPanel.constantTooltip(
                             AEItems.QUANTUM_ENTANGLED_SINGULARITY.asItem().getDescription())));
-        }
-        if (this.supportsViewCells) {
-            sideGroups.add(new ScrollableUpgradesPanel.SlotGroup(
-                    viewCellSlots,
-                    ScrollableUpgradesPanel.constantTooltip(GuiText.TerminalViewCellsTooltip.text())));
         }
         if (!sideGroups.isEmpty()) {
             String panelId = style.getWidget("viewCells") != null ? "viewCells" : "upgrades";

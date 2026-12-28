@@ -16,7 +16,7 @@ public class UpgradeHelper {
     private static final Map<ItemLike, Integer> upgrades = new HashMap<>();
 
     static void addUpgrades() {
-        addUpgradeToAllTerminals(AEItems.ENERGY_CARD, 0);
+        addToSingleTerminals(AEItems.ENERGY_CARD, 2);
         addUpgradeToAllTerminals(AE2wtlib.QUANTUM_BRIDGE_CARD, 1);
 
         Upgrades.add(AE2wtlib.MAGNET_CARD, AEItems.WIRELESS_CRAFTING_TERMINAL, 1);
@@ -28,34 +28,29 @@ public class UpgradeHelper {
         }
     }
 
+    static void addUniversalEnergyCards() {
+        Upgrades.add(AEItems.ENERGY_CARD, AE2wtlib.UNIVERSAL_TERMINAL, WUTHandler.getUpgradeCardCount());
+    }
+
     /**
      * @param upgradeCard  upgrade
      * @param maxSupported how many upgrades of this type a terminal can have, 0 for maximum
      */
     public static void addUpgradeToAllTerminals(ItemLike upgradeCard, int maxSupported) {
         if (readyForUpgrades) {
-            if (maxSupported == 0) {
-                addMaxUpgradesToAllTerminals(upgradeCard);
-                return;
-            }
-            Upgrades.add(upgradeCard, AE2wtlib.UNIVERSAL_TERMINAL, maxSupported);
-            for (var terminal : WUTHandler.wirelessTerminals.entrySet()) {
-                var terminalItem = terminal.getValue().item();
-                if (!(terminalItem instanceof ItemLike itemLike))
-                    continue;
-                Upgrades.add(upgradeCard, itemLike, maxSupported, GuiText.WirelessTerminals.getTranslationKey());
-            }
+            Upgrades.add(upgradeCard, AE2wtlib.UNIVERSAL_TERMINAL,
+                    maxSupported == 0 ? WUTHandler.getUpgradeCardCount() : maxSupported);
+            addToSingleTerminals(upgradeCard, maxSupported == 0 ? 2 : maxSupported);
         } else
             upgrades.put(upgradeCard, maxSupported);
     }
 
-    private static void addMaxUpgradesToAllTerminals(ItemLike upgradeCard) {
-        Upgrades.add(upgradeCard, AE2wtlib.UNIVERSAL_TERMINAL, WUTHandler.getUpgradeCardCount());
+    private static void addToSingleTerminals(ItemLike upgradeCard, int maxSupported) {
         for (var terminal : WUTHandler.wirelessTerminals.entrySet()) {
             var terminalItem = terminal.getValue().item();
             if (!(terminalItem instanceof ItemLike itemLike))
                 continue;
-            Upgrades.add(upgradeCard, itemLike, 2, GuiText.WirelessTerminals.getTranslationKey());
+            Upgrades.add(upgradeCard, itemLike, maxSupported, GuiText.WirelessTerminals.getTranslationKey());
         }
     }
 }
