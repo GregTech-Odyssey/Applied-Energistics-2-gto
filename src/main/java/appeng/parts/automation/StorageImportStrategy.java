@@ -108,7 +108,7 @@ public class StorageImportStrategy implements StackImportStrategy {
         if (r <= 0) {
             return true;
         }
-        if (amount <= 0 || context.isInFilter(what) == inverted) {
+        if (amount <= 0 || what.getType() != keyType || context.isInFilter(what) == inverted) {
             return false;
         }
         var toExtract = Math.min(amount, r);

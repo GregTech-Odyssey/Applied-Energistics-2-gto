@@ -85,7 +85,7 @@ class StackTransferContextImpl implements StackTransferContext {
 
     @Override
     public boolean isKeyTypeEnabled(AEKeyType space) {
-        return keyTypes.isEmpty() || keyTypes.contains(space);
+        return isInverted || keyTypes.isEmpty() || keyTypes.contains(space);
     }
 
     @Override
