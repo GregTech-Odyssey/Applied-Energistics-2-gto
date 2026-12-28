@@ -6,6 +6,7 @@ import com.ultramega.ae2insertexportcard.item.InsertExportCardTicker;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -30,8 +31,10 @@ import appeng.api.upgrades.Upgrades;
 import appeng.api.util.IConfigManager;
 import appeng.core.definitions.AEItems;
 import appeng.menu.locator.MenuLocator;
+import appeng.util.inv.AppEngInternalInventory;
 
 public class ItemWUT extends ItemWT implements ICurioItem {
+    private static final int LEGACY_UPGRADE_SLOTS = 5;
     private static final boolean SINGLE_CURIO_TICK = Boolean.parseBoolean(
             System.getProperty("gtocore.wut.singleCurioTick", "true"));
 
@@ -82,7 +85,24 @@ public class ItemWUT extends ItemWT implements ICurioItem {
 
     @Override
     public IUpgradeInventory getUpgrades(ItemStack stack) {
-        return UpgradeInventories.forItem(stack, WUTHandler.getUpgradeCardCount(), this::onUpgradesChanged);
+        int capacity = countInstalledTerminals(stack) * WUTHandler.UPGRADES_PER_TERMINAL;
+        // 旧版固定五格，超出当前容量的已用槽只允许取出，避免下次写入时丢卡。
+        int slots = capacity;
+        var tag = stack.getTag();
+        if (slots < LEGACY_UPGRADE_SLOTS && tag != null && tag.contains("upgrades", Tag.TAG_LIST)) {
+            var upgrades = tag.getList("upgrades", Tag.TAG_COMPOUND);
+            for (int i = 0; i < upgrades.size(); i++) {
+                int slot = upgrades.getCompound(i).getInt("Slot");
+                if (slot >= slots && slot < LEGACY_UPGRADE_SLOTS) {
+                    slots = slot + 1;
+                }
+            }
+        }
+        var inventory = UpgradeInventories.forItem(stack, slots, this::onUpgradesChanged);
+        for (int i = capacity; i < slots; i++) {
+            ((AppEngInternalInventory) inventory).setMaxStackSize(i, 0);
+        }
+        return inventory;
     }
 
     public void onUpgradesChanged(ItemStack stack, IUpgradeInventory upgrades) {
