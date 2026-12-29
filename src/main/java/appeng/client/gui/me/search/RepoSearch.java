@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
-import it.unimi.dsi.fastutil.longs.Long2BooleanMap;
 import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 
 import appeng.api.stacks.AEKey;
@@ -17,7 +16,7 @@ public class RepoSearch {
     private String searchString = "";
 
     // Cached information
-    private final Long2BooleanMap cache = new Long2BooleanOpenHashMap();
+    private final Long2BooleanOpenHashMap cache = new Long2BooleanOpenHashMap();
     private Predicate<GridInventoryEntry> search = (e) -> true;
     final Map<AEKey, String> tooltipCache = new WeakHashMap<>();
 
@@ -38,6 +37,16 @@ public class RepoSearch {
 
     public boolean matches(GridInventoryEntry entry) {
         return cache.computeIfAbsent(entry.getSerial(), s -> search.test(entry));
+    }
+
+    public void invalidate(GridInventoryEntry entry) {
+        cache.remove(entry.getSerial());
+        tooltipCache.remove(entry.getWhat());
+    }
+
+    public void clearCache() {
+        cache.clear();
+        tooltipCache.clear();
     }
 
     /*

@@ -90,6 +90,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
     private static final int JOURNAL_MIN_KEYS = 1024;
 
+    // 存储可在卸载后继续持有最后一个读者，标识必须独立于服务的生命周期。
+    private final Object journalReader = new Object();
     private MountContent drainingMount;
     private final java.util.function.ObjLongConsumer<AEKey> journalApplier = (key, amount) -> {
         var content = drainingMount.content;
@@ -217,7 +219,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         }
         if (mount.journaled) {
             drainingMount = mount;
-            boolean drained = inventory.drainChanges(this, journalApplier);
+            boolean drained = inventory.drainChanges(journalReader, journalApplier);
             drainingMount = null;
             if (drained) {
                 mount.version = version;
@@ -249,7 +251,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         if (version < 0 || size < JOURNAL_MIN_KEYS) {
             return false;
         }
-        inventory.drainChanges(this, MEStorage.IGNORE_CHANGES);
+        inventory.drainChanges(journalReader, MEStorage.IGNORE_CHANGES);
         return true;
     }
 

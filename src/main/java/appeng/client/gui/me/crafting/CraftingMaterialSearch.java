@@ -29,6 +29,11 @@ final class CraftingMaterialSearch<T> {
         var normalized = searchTerm.strip().toLowerCase(Locale.ROOT);
         if (!this.searchTerm.equals(normalized)) {
             this.searchTerm = normalized;
+            if (normalized.isEmpty()) {
+                names.clear();
+                matches.clear();
+                lastEntries = Collections.emptyList();
+            }
             dirty = true;
         }
     }
@@ -38,6 +43,9 @@ final class CraftingMaterialSearch<T> {
             return entries;
         }
         if (dirty || entries != lastEntries) {
+            if (entries != lastEntries) {
+                names.clear();
+            }
             matches.clear();
             matches.ensureCapacity(entries.size());
             for (int i = 0; i < entries.size(); i++) {

@@ -269,6 +269,10 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
         if (map == null) {
             return 0;
         }
+        // 显式删键后不一定还会查询，立即释放旧分组持有的变体，其他分组仍按需重建。
+        if (fuzzyMap != null && key != null) {
+            fuzzyMap.remove(key.getUid());
+        }
         fuzzyUpdate = true;
         return map.removeLong(key);
     }
