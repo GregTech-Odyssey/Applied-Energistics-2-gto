@@ -473,8 +473,8 @@ public class MEStorageMenu extends AEBaseMenu
         }
 
         int activeJobs = 0;
-        for (var cpus : grid.getCraftingService().getCpus()) {
-            if (cpus.isBusy()) {
+        for (var cpu : grid.getCraftingService().getCpus()) {
+            if (cpu.hasJob()) {
                 activeJobs++;
             }
         }

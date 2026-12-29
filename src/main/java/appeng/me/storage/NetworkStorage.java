@@ -50,7 +50,7 @@ public final class NetworkStorage implements MEStorage {
     // This flag prevents both concurrent modifications of the mounted storage while
     // they're being iterated, and recursive extract/insert/list operations.
     private boolean mountsInUse;
-    private boolean acceptingReceipts;
+    private long receiptCapacity;
     private long pendingOutputs;
     private long reservedByParent;
     private long claimedByCpus;
@@ -461,10 +461,12 @@ public final class NetworkStorage implements MEStorage {
      * after releasing this network's mounts, so a finishing CPU can return its remaining items.
      */
     public void confirmCraftingOnStorage(long amount, ObjLongConsumer<AEKey> receipt, Actionable mode) {
-        if (!acceptingReceipts) {
+        // Several CPUs may request credit for the same items. Only the first claims can be honored.
+        if (receiptCapacity == 0) {
             return;
         }
-        pendingOutputs += amount;
+        amount = Math.min(amount, receiptCapacity);
+        receiptCapacity -= amount;
         if (mode == Actionable.MODULATE) {
             craftingReceipts.add(receipt);
             pendingAmounts.add(amount);
@@ -495,10 +497,15 @@ public final class NetworkStorage implements MEStorage {
                 }
                 if (inv instanceof CraftingServiceStorage) {
                     if (remaining > reserved) {
-                        acceptingReceipts = true;
-                        remaining -= inv.insert(what, remaining - reserved, type, src);
-                        acceptingReceipts = false;
-                        reserved += pendingOutputs;
+                        long offered = remaining - reserved;
+                        receiptCapacity = offered;
+                        long intercepted = inv.insert(what, offered, type, src);
+                        // Direct deliveries take precedence over all provisional storage claims.
+                        long pending = offered - Math.max(intercepted, receiptCapacity);
+                        receiptCapacity = 0;
+                        remaining -= intercepted;
+                        pendingOutputs += pending;
+                        reserved += pending;
                     }
                     continue;
                 }
@@ -528,7 +535,7 @@ public final class NetworkStorage implements MEStorage {
             stillOwed = Math.max(0, reserved - pendingOutputs);
             stored = pendingOutputs - reserved;
         } finally {
-            acceptingReceipts = false;
+            receiptCapacity = 0;
             pendingOutputs = 0;
             this.mountsInUse = false;
             // Nested inserts append their own receipts and truncate only their slice on return.
