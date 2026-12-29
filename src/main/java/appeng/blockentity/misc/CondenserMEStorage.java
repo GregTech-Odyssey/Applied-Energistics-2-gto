@@ -46,6 +46,11 @@ class CondenserMEStorage implements MEStorage {
     }
 
     @Override
+    public long getSharedItemCapacity() {
+        return target.getSharedItemCapacity();
+    }
+
+    @Override
     public int operationTime() {
         return 2;
     }

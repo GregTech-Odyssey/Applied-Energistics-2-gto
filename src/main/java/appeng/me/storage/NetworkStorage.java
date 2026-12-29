@@ -495,14 +495,20 @@ public final class NetworkStorage implements MEStorage {
                 if (isQueuedForRemoval(mount))
                     continue;
                 var target = mount;
+                boolean voidOverflow = false;
                 while (target instanceof DelegatingMEInventory wrapper) {
                     wrapper.syncDelegate();
+                    // This bus consumes any allowed overflow. Still simulate the mount for filters and permissions.
+                    if (wrapper instanceof MEInventoryHandler handler && handler.voidOverflow) {
+                        voidOverflow = true;
+                        break;
+                    }
                     target = wrapper.getDelegate();
                 }
                 if (target instanceof CompositeStorage composite) {
                     target = composite.forKeyType(AEKeyTypes.ITEMS);
                 }
-                long capacity = target == null ? -1 : target.getSharedItemCapacity();
+                long capacity = voidOverflow || target == null ? -1 : target.getSharedItemCapacity();
                 if (capacity == 0)
                     continue;
                 SharedPickup shared = null;
@@ -541,7 +547,7 @@ public final class NetworkStorage implements MEStorage {
                         accepted = space.reserve(key, accepted, source);
                     } else if (slots != null) {
                         accepted = slots.reserve(key, (int) accepted);
-                    } else if (!(target instanceof StorageCell cell && cell.isInfinite())) {
+                    } else if (!voidOverflow && !(target instanceof StorageCell cell && cell.isInfinite())) {
                         claimed = key;
                         reserved += accepted;
                     }

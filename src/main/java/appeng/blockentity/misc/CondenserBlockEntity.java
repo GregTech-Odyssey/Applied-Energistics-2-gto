@@ -120,6 +120,26 @@ public class CondenserBlockEntity extends AEBaseInvBlockEntity implements IConfi
         return 0;
     }
 
+    long getSharedItemCapacity() {
+        if (output.isEmpty()) {
+            return Long.MAX_VALUE;
+        }
+        // Once the last output slot fills, subsequent inserts are rejected even with spare power capacity.
+        int room = outputSpace();
+        if (room == 0) {
+            return 0;
+        }
+        double cost = getRequiredPower();
+        double capacity = getStorage();
+        if (cost <= 0) {
+            return Math.max(0, (long) Math.ceil(capacity - storedPower));
+        }
+        if (capacity < cost) {
+            return Math.max(0, (long) (capacity - storedPower));
+        }
+        return Math.max(0, (long) Math.ceil(Math.min(capacity, cost * room) - storedPower));
+    }
+
     long insertPower(long amount, int unitsPerPower, boolean simulate) {
         if (output.isEmpty()) {
             return amount;

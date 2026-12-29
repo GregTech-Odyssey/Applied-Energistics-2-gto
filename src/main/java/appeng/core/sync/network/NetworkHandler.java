@@ -39,6 +39,8 @@ import appeng.core.sync.BasePacket;
 import appeng.core.sync.BasePacketHandler;
 
 public class NetworkHandler {
+    // CPU status entries and GUI sync fields have no length prefix. Older peers cannot skip new fields.
+    private static final String PROTOCOL = "2";
     private static NetworkHandler instance;
 
     private final ResourceLocation myChannelName;
@@ -47,7 +49,9 @@ public class NetworkHandler {
 
     public NetworkHandler(final ResourceLocation channelName) {
         EventNetworkChannel ec = NetworkRegistry.ChannelBuilder.named(myChannelName = channelName)
-                .networkProtocolVersion(() -> "1").clientAcceptedVersions(s -> true).serverAcceptedVersions(s -> true)
+                .networkProtocolVersion(() -> PROTOCOL)
+                .clientAcceptedVersions(PROTOCOL::equals)
+                .serverAcceptedVersions(PROTOCOL::equals)
                 .eventNetworkChannel();
         ec.registerObject(this);
 
