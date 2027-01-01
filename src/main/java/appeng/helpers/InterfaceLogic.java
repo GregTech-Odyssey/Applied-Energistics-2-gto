@@ -62,6 +62,7 @@ import appeng.api.util.*;
 import appeng.capabilities.Capabilities;
 import appeng.core.definitions.AEItems;
 import appeng.core.settings.TickRates;
+import appeng.me.helpers.CellTransferSource;
 import appeng.me.helpers.MachineSource;
 import appeng.me.storage.DelegatingMEInventory;
 import appeng.util.ConfigInventory;
@@ -658,7 +659,9 @@ public class InterfaceLogic
                 return 0;
             }
 
-            var inserted = super.insert(what, amount, mode, source);
+            var inserted = source instanceof CellTransferSource
+                    ? insertStock(what, amount, mode)
+                    : super.insert(what, amount, mode, source);
             if (mode == Actionable.MODULATE && inserted > 0) {
                 throughputCounter.add(what, inserted);
             }
@@ -689,6 +692,21 @@ public class InterfaceLogic
         }
     }
 
+    // Excess stock would be pushed back to the grid on the next tick without the IO port's source.
+    private long insertStock(AEKey what, long amount, Actionable mode) {
+        long inserted = 0;
+        for (int slot = 0; slot < config.size() && inserted < amount; slot++) {
+            var request = config.getStack(slot);
+            if (request != null && storedRequestEquals(request.what(), what)) {
+                long missing = request.amount() - storage.getAmount(slot);
+                if (missing > 0) {
+                    inserted += storage.insert(slot, what, Math.min(amount - inserted, missing), mode);
+                }
+            }
+        }
+        return inserted;
+    }
+
     /**
      * 外部单向写入视图：未配置备货槽且接口活跃时优先直插网络以保持高吞吐，网络无法接纳或接口离线/无频道时 回退写入本地缓存槽；{@link #extract} 仅响应模拟调用以支持目标库存计数，不开放真实抽取。
      */
@@ -715,11 +733,17 @@ public class InterfaceLogic
                 return 0;
             }
 
+            boolean cellTransfer = source instanceof CellTransferSource;
+            if (cellTransfer && hasConfig) {
+                return getLocalInventory().insert(what, amount, mode, source);
+            }
+
             long netInserted = 0;
             if (!hasConfig && mainNode.isActive()) {
                 var net = networkStorage;
                 if (net != null) {
-                    netInserted = net.insert(what, amount, mode, interfaceRequestSource);
+                    netInserted = net.insert(what, amount, mode,
+                            cellTransfer ? source : interfaceRequestSource);
                 }
             }
 
@@ -736,7 +760,7 @@ public class InterfaceLogic
             }
 
             long remaining = amount - netInserted;
-            if (remaining > 0) {
+            if (remaining > 0 && !cellTransfer) {
                 return netInserted + storage.insert(what, remaining, mode, source);
             }
             return netInserted;

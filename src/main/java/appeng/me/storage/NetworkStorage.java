@@ -43,7 +43,7 @@ import appeng.me.helpers.CellTransferSource;
 /**
  * Manages all available {@link MEStorage} on the network.
  */
-public final class NetworkStorage implements MEStorage {
+public final class NetworkStorage implements CellTransferSource.ForwardingStorage {
 
     // This flag prevents both concurrent modifications of the mounted storage while
     // they're being iterated, and recursive extract/insert/list operations.
@@ -270,7 +270,7 @@ public final class NetworkStorage implements MEStorage {
     }
 
     @Nullable
-    private static NetworkStorage unwrapNetwork(MEStorage storage) {
+    private static MEStorage unwrap(MEStorage storage) {
         var current = storage;
         while (current instanceof DelegatingMEInventory delegating) {
             delegating.syncDelegate();
@@ -280,7 +280,18 @@ public final class NetworkStorage implements MEStorage {
             }
             current = delegate;
         }
-        return current instanceof NetworkStorage network ? network : null;
+        return current;
+    }
+
+    @Nullable
+    private static NetworkStorage unwrapNetwork(MEStorage storage) {
+        return unwrap(storage) instanceof NetworkStorage network ? network : null;
+    }
+
+    public static boolean skipInfinite(MEStorage storage, IActionSource source) {
+        return source instanceof CellTransferSource
+                && !(unwrap(storage) instanceof CellTransferSource.ForwardingStorage)
+                && storage.isInfinite();
     }
 
     private TypeMounts computeTypeMounts(AEKeyType<?> type, long version) {
@@ -504,8 +515,7 @@ public final class NetworkStorage implements MEStorage {
                 }
             }
         }
-        // 子网通过原有存储总线继续传递操作来源，由各自的网络跳过无限挂载。
-        return source instanceof CellTransferSource && unwrapNetwork(inv) == null && inv.isInfinite();
+        return skipInfinite(inv, source);
     }
 
     @Override

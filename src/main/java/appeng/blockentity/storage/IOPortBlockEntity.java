@@ -27,6 +27,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -48,7 +49,8 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.ticking.IGridTickable;
 import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.networking.ticking.TickingRequest;
-import appeng.api.stacks.KeyCounter;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
 import appeng.api.storage.MEStorage;
 import appeng.api.storage.StorageCells;
 import appeng.api.storage.StorageHelper;
@@ -64,8 +66,10 @@ import appeng.blockentity.grid.AENetworkInvBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
 import appeng.core.settings.TickRates;
+import appeng.me.cells.BasicCellInventory;
 import appeng.me.helpers.CellTransferSource;
 import appeng.util.ConfigManager;
+import appeng.util.SettingsFrom;
 import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.CombinedInternalInventory;
 import appeng.util.inv.FilteredInternalInventory;
@@ -75,6 +79,7 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
         implements IUpgradeableObject, IConfigurableObject, IGridTickable {
     private static final int NUMBER_OF_CELL_SLOTS = 6;
     private static final int NUMBER_OF_UPGRADE_SLOTS = 3;
+    private static final String PENDING_TRANSFER = "pendingTransfer";
 
     private final ConfigManager manager;
 
@@ -90,6 +95,8 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
 
     private final IUpgradeInventory upgrades;
     private final IActionSource mySrc;
+    @Nullable
+    private GenericStack pendingTransfer;
     private YesNo lastRedstoneState;
 
     private boolean isActive = false;
@@ -115,6 +122,7 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
         this.manager.writeToNBT(data);
         this.upgrades.writeToNBT(data, "upgrades");
         data.putInt("lastRedstoneState", this.lastRedstoneState.ordinal());
+        savePendingTransfer(data);
     }
 
     @Override
@@ -122,8 +130,32 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
         super.loadTag(data);
         this.manager.readFromNBT(data);
         this.upgrades.readFromNBT(data, "upgrades");
+        pendingTransfer = GenericStack.readTag(data.getCompound(PENDING_TRANSFER));
         if (data.contains("lastRedstoneState")) {
             this.lastRedstoneState = YesNo.values()[data.getInt("lastRedstoneState")];
+        }
+    }
+
+    private void savePendingTransfer(CompoundTag data) {
+        if (pendingTransfer != null) {
+            data.put(PENDING_TRANSFER, GenericStack.writeTag(pendingTransfer));
+        }
+    }
+
+    @Override
+    public void exportSettings(SettingsFrom mode, CompoundTag output, @Nullable Player player) {
+        super.exportSettings(mode, output, player);
+        if (mode == SettingsFrom.DISMANTLE_ITEM) {
+            savePendingTransfer(output);
+        }
+    }
+
+    @Override
+    public void importSettings(SettingsFrom mode, CompoundTag input, @Nullable Player player) {
+        super.importSettings(mode, input, player);
+        if (mode == SettingsFrom.DISMANTLE_ITEM && input.contains(PENDING_TRANSFER)) {
+            pendingTransfer = GenericStack.readTag(input.getCompound(PENDING_TRANSFER));
+            updateTask();
         }
     }
 
@@ -225,12 +257,7 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
     }
 
     private boolean hasWork() {
-        if (this.isEnabled()) {
-
-            return !this.inputCells.isEmpty();
-        }
-
-        return false;
+        return isEnabled() && (!inputCells.isEmpty() || pendingTransfer != null && isEmptying());
     }
 
     @Override
@@ -278,16 +305,29 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
             return TickRateModulation.IDLE;
         }
 
-        TickRateModulation ret = TickRateModulation.SLEEP;
-        long itemsToMove = getOperationsPerTick();
-
         var grid = getMainNode().getGrid();
         if (grid == null) {
             return TickRateModulation.IDLE;
         }
 
+        // An emptying port can finish a transfer even after its last input cell has been removed.
+        if (pendingTransfer != null && isEmptying()) {
+            if (retryTransfer(grid.getStorageService().getInventory()) == 0) {
+                return TickRateModulation.IDLE;
+            }
+            saveChanges();
+            return TickRateModulation.URGENT;
+        }
+
+        TickRateModulation ret = TickRateModulation.SLEEP;
+        long budget = getOperationsPerTick();
+        long itemsToMove = budget;
+        var previousTransfer = pendingTransfer;
         for (int x = 0; x < NUMBER_OF_CELL_SLOTS; x++) {
             var cell = this.inputCells.getStackInSlot(x);
+            if (cell.isEmpty()) {
+                continue;
+            }
 
             var cellInv = StorageCells.getCellInventory(cell, null);
 
@@ -312,6 +352,9 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
             }
         }
 
+        if (itemsToMove != budget || pendingTransfer != previousTransfer) {
+            saveChanges();
+        }
         return ret;
     }
 
@@ -328,58 +371,94 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
         };
     }
 
+    private boolean isEmptying() {
+        return manager.getSetting(Settings.OPERATION_MODE) == OperationMode.EMPTY;
+    }
+
+    private long retryTransfer(MEStorage destination) {
+        var pending = pendingTransfer;
+        long inserted = destination.insert(pending.what(), pending.amount(), Actionable.MODULATE, mySrc);
+        if (inserted == 0) {
+            return 0;
+        }
+        pendingTransfer = inserted == pending.amount() ? null
+                : new GenericStack(pending.what(), pending.amount() - inserted);
+        return Math.max(1, inserted / pending.what().getAmountPerOperation());
+    }
+
     private long transferContents(IGrid grid, StorageCell cellInv, long itemsToMove) {
         if (cellInv.isInfinite()) {
             return itemsToMove;
         }
 
         var networkInv = grid.getStorageService().getInventory();
-
-        KeyCounter srcList;
-        MEStorage src, destination;
-        if (this.manager.getSetting(Settings.OPERATION_MODE) == OperationMode.EMPTY) {
-            src = cellInv;
-            srcList = cellInv.getAvailableStacks();
-            destination = networkInv;
-        } else {
-            src = networkInv;
-            srcList = grid.getStorageService().getCachedInventory();
-            destination = cellInv;
+        boolean emptying = isEmptying();
+        MEStorage src = emptying ? cellInv : networkInv;
+        MEStorage destination = emptying ? networkInv : cellInv;
+        if (pendingTransfer != null) {
+            itemsToMove -= retryTransfer(destination);
+            if (pendingTransfer != null || itemsToMove <= 0) {
+                return itemsToMove;
+            }
         }
 
-        var energy = grid.getEnergyService();
+        var srcList = emptying ? cellInv.getAvailableStacks() : grid.getStorageService().getCachedInventory();
         boolean didStuff;
-
         do {
             didStuff = false;
-
-            for (var srcEntry : srcList) {
-                var totalStackSize = srcEntry.getLongValue();
-                if (totalStackSize > 0) {
-                    var what = srcEntry.getKey();
-                    var possible = destination.insert(what, totalStackSize, Actionable.SIMULATE, this.mySrc);
-                    if (possible > 0) {
-                        possible = src.extract(what, possible, Actionable.MODULATE, this.mySrc);
-                        if (possible > 0) {
-                            var inserted = StorageHelper.poweredInsert(energy, destination, what, possible, this.mySrc);
-
-                            if (inserted < possible) {
-                                src.insert(what, possible - inserted, Actionable.MODULATE, this.mySrc);
-                            }
-
-                            if (inserted > 0) {
-                                itemsToMove -= Math.max(1, inserted / what.getAmountPerOperation());
-                                didStuff = true;
-                            }
-
-                            break;
-                        }
-                    }
+            for (var entry : srcList) {
+                long amount = entry.getLongValue();
+                if (amount <= 0) {
+                    continue;
+                }
+                var what = entry.getKey();
+                long inserted = transferStack(grid, src, destination, what, amount);
+                if (inserted > 0) {
+                    itemsToMove -= Math.max(1, inserted / what.getAmountPerOperation());
+                    didStuff = true;
+                    break;
+                }
+                if (pendingTransfer != null) {
+                    break;
                 }
             }
-        } while (itemsToMove > 0 && didStuff);
-
+        } while (itemsToMove > 0 && didStuff && pendingTransfer == null);
         return itemsToMove;
+    }
+
+    private long transferStack(IGrid grid, MEStorage src, MEStorage destination, AEKey what, long amount) {
+        if (src instanceof BasicCellInventory cell) {
+            // Multiple paths can advertise the same free space. The local cell may reject its own contents
+            // after repartitioning, so debit it only for what the network actually accepted.
+            long available = cell.extract(what, amount, Actionable.SIMULATE, mySrc);
+            if (available == 0) {
+                return 0;
+            }
+            long inserted = StorageHelper.poweredInsert(grid.getEnergyService(), destination, what, available, mySrc);
+            if (inserted > 0) {
+                cell.extract(what, inserted, Actionable.MODULATE, mySrc);
+            }
+            return inserted;
+        }
+
+        long possible = destination.insert(what, amount, Actionable.SIMULATE, mySrc);
+        if (possible == 0) {
+            return 0;
+        }
+        long extracted = src.extract(what, possible, Actionable.MODULATE, mySrc);
+        if (extracted == 0) {
+            return 0;
+        }
+        long inserted = StorageHelper.poweredInsert(grid.getEnergyService(), destination, what, extracted, mySrc);
+        if (inserted < extracted) {
+            long remaining = extracted - inserted;
+            remaining -= src.insert(what, remaining, Actionable.MODULATE, mySrc);
+            if (remaining > 0) {
+                // A read-only source cannot take back a short insertion. Finish this transfer before starting another.
+                pendingTransfer = new GenericStack(what, remaining);
+            }
+        }
+        return inserted;
     }
 
     private boolean moveSlot(int x) {
@@ -409,6 +488,7 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
     @Override
     public void clearContent() {
         super.clearContent();
+        pendingTransfer = null;
         upgrades.clear();
     }
 }

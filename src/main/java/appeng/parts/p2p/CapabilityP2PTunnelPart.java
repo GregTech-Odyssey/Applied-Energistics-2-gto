@@ -38,6 +38,7 @@ import appeng.api.storage.MEStorageHost;
 import appeng.api.storage.StorageAccess;
 import appeng.capabilities.Capabilities;
 import appeng.hooks.ticking.TickHandler;
+import appeng.me.helpers.CellTransferSource;
 import appeng.me.storage.NetworkStorage;
 import appeng.util.Platform;
 
@@ -300,7 +301,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
         }
     }
 
-    private class InputMEStorage implements MEStorage {
+    private class InputMEStorage implements CellTransferSource.ForwardingStorage {
 
         private int nextOutput;
 
@@ -358,7 +359,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                 }
                 try (CapabilityGuard capabilityGuard = target.getAdjacentCapability()) {
                     final var output = capabilityGuard.getStorage(StorageAccess.INSERT);
-                    if (output == null) {
+                    if (output == null || NetworkStorage.skipInfinite(output, source)) {
                         overflow = toSend;
                         continue;
                     }
@@ -382,7 +383,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
         }
     }
 
-    private class OutputMEStorage implements MEStorage {
+    private class OutputMEStorage implements CellTransferSource.ForwardingStorage {
 
         @org.jetbrains.annotations.Nullable
         private AvailableStacksCache cache;
@@ -437,7 +438,7 @@ public abstract class CapabilityP2PTunnelPart<P extends CapabilityP2PTunnelPart<
                 var target = (P) tunnel;
                 try (CapabilityGuard capabilityGuard = target.getAdjacentCapability()) {
                     final var input = capabilityGuard.getStorage(StorageAccess.EXTRACT);
-                    if (input == null) {
+                    if (input == null || NetworkStorage.skipInfinite(input, source)) {
                         overflow += amountPerOutput;
                         continue;
                     }
