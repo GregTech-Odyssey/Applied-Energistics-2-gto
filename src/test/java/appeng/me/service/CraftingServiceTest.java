@@ -125,12 +125,13 @@ class CraftingServiceTest {
     }
 
     @Test
-    void callbackChangesWaitForTheNextProviderUpdate() {
+    void callbackChangesAreDispatchedOnTheNextProcessedTick() {
         watch(watcher, key, other);
         var node = provider(key);
         var added = provider(other);
         doAnswer(call -> {
             service.addNode(added, null);
+            service.onServerEndTick(null);
             return null;
         }).when(watcher).onCraftableChange(key);
 
@@ -139,15 +140,17 @@ class CraftingServiceTest {
         service.onServerEndTick(null);
         verify(watcher).onCraftableChange(key);
         verify(watcher, never()).onCraftableChange(other);
+        var modified = service.getCraftingProviders().getLastModifiedOnTick();
+        nextTick(); // Skip one end tick as a throttled grid would.
         nextTick();
-        service.refreshNodeCraftingProvider(node);
         service.onServerEndTick(null);
         verify(watcher).onCraftableChange(other);
+        assertEquals(modified, service.getCraftingProviders().getLastModifiedOnTick());
         verifyNoMoreInteractions(watcher);
     }
 
     @Test
-    void sameKeyRemovedByCallbackRemainsPendingAcrossIdleTicks() {
+    void sameKeyRemovedByCallbackIsReportedOnceOnTheNextTick() {
         watch(watcher, key);
         var node = provider(key);
         doAnswer(call -> {
@@ -156,49 +159,50 @@ class CraftingServiceTest {
         }).doNothing().when(watcher).onCraftableChange(key);
         service.addNode(node, null);
         service.onServerEndTick(null);
-        nextTick();
         service.onServerEndTick(null);
         verify(watcher).onCraftableChange(key);
 
         nextTick();
-        service.addNode(provider(other), null);
         service.onServerEndTick(null);
         verify(watcher, times(2)).onCraftableChange(key);
+        nextTick();
+        service.onServerEndTick(null);
         verifyNoMoreInteractions(watcher);
     }
 
     @Test
-    void creationTickChangesStayWithTheirOwnNetworkUntilItsNextUpdate() {
+    void creationTickChangesAreDispatchedByTheirOwnNetwork() {
         var second = new CraftingService(null, mock(IStorageService.class), null);
         var observer = watch(watcher, key);
         service.removeNode(observer);
         second.addNode(observer, null);
+        clearInvocations(watcher);
         second.addNode(provider(key), null);
-        second.onServerEndTick(null);
-        nextTick();
         service.addNode(provider(key), null);
         service.onServerEndTick(null);
-        second.onServerEndTick(null);
-        verify(watcher, never()).onCraftableChange(key);
-
-        second.addNode(provider(other), null);
+        verifyNoInteractions(watcher);
         second.onServerEndTick(null);
         verify(watcher).onCraftableChange(key);
+        nextTick();
+        second.onServerEndTick(null);
+        verifyNoMoreInteractions(watcher);
     }
 
     @Test
-    void retainsTheKeySpecificGateForWatchAll() {
+    void watchAllDoesNotRequireKeySpecificWatchers() {
         watch(watcher);
         var node = provider(other);
         service.addNode(node, null);
         service.onServerEndTick(null);
-        verifyNoInteractions(watcher);
+        verify(watcher).onCraftableChange(other);
+        clearInvocations(watcher);
         var specific = mock(ICraftingWatcherNode.class);
         watch(specific, key);
         nextTick();
         service.removeNode(node);
         service.onServerEndTick(null);
         verify(watcher).onCraftableChange(other);
+        verifyNoMoreInteractions(watcher);
         verifyNoInteractions(specific);
     }
 

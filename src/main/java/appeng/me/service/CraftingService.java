@@ -119,14 +119,13 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
     private final IEnergyService energyGrid;
     private final AEKeySet<AEKey> currentlyCrafting = new AEKeySet<>();
     private long lastProcessedCraftingLogicChangeTick;
-    private long lastProcessedCraftableChangeTick;
+    private long lastCraftableDispatchTick = -1;
     private boolean updateList = false;
 
     public CraftingService(IGrid grid, IStorageService storageGrid, IEnergyService energyGrid) {
         this.grid = grid;
         this.energyGrid = energyGrid;
         this.lastProcessedCraftingLogicChangeTick = TickHandler.INSTANCE.getCurrentTick();
-        this.lastProcessedCraftableChangeTick = TickHandler.INSTANCE.getCurrentTick();
 
         storageGrid.addGlobalStorageProvider(new CraftingServiceStorage(this));
     }
@@ -178,10 +177,13 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
             }
         }
 
-        if (lastProcessedCraftableChangeTick != craftingProviders.getLastModifiedOnTick()) {
-            lastProcessedCraftableChangeTick = craftingProviders.getLastModifiedOnTick();
+        // Provider changes can share a tick with grid creation or a watcher callback.
+        // Drain once per processed tick so changes made by callbacks wait for the next one.
+        long currentTick = TickHandler.INSTANCE.getCurrentTick();
+        if (lastCraftableDispatchTick != currentTick) {
+            lastCraftableDispatchTick = currentTick;
             var changes = craftingProviders.takeCraftableChanges();
-            if (changes != null && !interests.isEmpty()) {
+            if (changes != null && !interestManager.isEmpty()) {
                 for (var what : changes) {
                     for (var watcher : interestManager.get(what)) {
                         watcher.getHost().onCraftableChange(what);
