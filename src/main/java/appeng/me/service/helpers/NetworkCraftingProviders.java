@@ -47,6 +47,8 @@ public class NetworkCraftingProviders {
 
     private final Set<AEKey> craftableKeys = craftableItems.keySet();
     private final Set<AEKey> emittableKeys = emitableItems.keySet();
+    @Nullable
+    private AEKeySet<AEKey> pendingCraftableChanges;
 
     private long lastModifiedOnTick = TickHandler.INSTANCE.getCurrentTick();
 
@@ -99,6 +101,30 @@ public class NetworkCraftingProviders {
 
     public Set<AEKey> getEmittableKeys() {
         return emittableKeys;
+    }
+
+    // Only transitions of the union of pattern outputs and emitters count. Two transitions
+    // before the next notification cancel out, including a provider being unmounted and remounted.
+    private void toggleCraftable(AEKey key, int expected) {
+        if (pendingCraftableChanges == null) {
+            pendingCraftableChanges = new AEKeySet<>(expected);
+        }
+        if (!pendingCraftableChanges.add(key)) {
+            pendingCraftableChanges.remove(key);
+        }
+    }
+
+    /**
+     * Detach the current batch before invoking watchers. Updates triggered by a watcher belong to the next batch.
+     */
+    @Nullable
+    public AEKeySet<AEKey> takeCraftableChanges() {
+        if (pendingCraftableChanges == null || pendingCraftableChanges.isEmpty()) {
+            return null;
+        }
+        var changes = pendingCraftableChanges;
+        pendingCraftableChanges = null;
+        return changes;
     }
 
     public Collection<IPatternDetails> getCraftingFor(AEKey whatToCraft) {
@@ -167,7 +193,9 @@ public class NetworkCraftingProviders {
 
         private void mount(NetworkCraftingProviders methods) {
             for (var emitable : emitableItems) {
-                methods.emitableItems.addTo(emitable, 1);
+                if (methods.emitableItems.addTo(emitable, 1) == 0 && !methods.craftableItems.containsKey(emitable)) {
+                    methods.toggleCraftable(emitable, emitableItems.size());
+                }
             }
             for (var pattern : patterns) {
                 // output -> pattern (for simulation)
@@ -177,6 +205,9 @@ public class NetworkCraftingProviders {
 
                 var patternsForKey = methods.craftableItems.computeIfAbsent(primaryOutput.what(),
                         k -> new PatternsForKey());
+                if (patternsForKey.patterns.isEmpty() && !methods.emitableItems.containsKey(primaryOutput.what())) {
+                    methods.toggleCraftable(primaryOutput.what(), patterns.size());
+                }
                 patternsForKey.patterns.add(new PatternInfo(pattern, this));
                 patternsForKey.needsSorting = true;
 
@@ -189,6 +220,9 @@ public class NetworkCraftingProviders {
             for (var emitable : emitableItems) {
                 if (methods.emitableItems.addTo(emitable, -1) == 1) {
                     methods.emitableItems.removeInt(emitable);
+                    if (!methods.craftableItems.containsKey(emitable)) {
+                        methods.toggleCraftable(emitable, emitableItems.size());
+                    }
                 }
             }
             for (var pattern : patterns) {
@@ -198,8 +232,14 @@ public class NetworkCraftingProviders {
 
                 methods.craftableItems.computeIfPresent(primaryOutput.what(), (key, patternsForKey) -> {
                     patternsForKey.patterns.remove(new PatternInfo(pattern, this));
+                    if (patternsForKey.patterns.isEmpty()) {
+                        if (!methods.emitableItems.containsKey(key)) {
+                            methods.toggleCraftable(key, patterns.size());
+                        }
+                        return null;
+                    }
                     patternsForKey.needsSorting = true;
-                    return patternsForKey.patterns.isEmpty() ? null : patternsForKey;
+                    return patternsForKey;
                 });
 
                 methods.craftingMethods.computeIfPresent(pattern, (pat, list) -> {
