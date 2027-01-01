@@ -458,6 +458,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 if (totalExtracted >= amount) {
                     return totalExtracted;
                 }
+                slotCount = limitAfterExtraction(slotCount, totalExtracted, amount - totalExtracted, mode);
             }
             var candidates = indexValid ? activeSlots.get(itemKey) : null;
             // Handler callbacks may refresh the inventory twice, recycling even the active buffer.
@@ -468,7 +469,9 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 for (int i = 0; i < count && totalExtracted < amount; i++) {
                     int slot = candidates.getInt(i);
                     if (slot != observed && slot < slotCount) {
-                        totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                        int extracted = extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                        totalExtracted += extracted;
+                        slotCount = limitAfterExtraction(slotCount, extracted, amount - totalExtracted, mode);
                     }
                 }
                 // External mutations can add stacks. Skip every slot already tried, including in simulations.
@@ -477,13 +480,23 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                     if (next < count && candidates.getInt(next) == slot) {
                         next++;
                     } else if (slot != observed) {
-                        totalExtracted += extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                        int extracted = extractFromHandler(handler, slot, itemKey, amount - totalExtracted, mode);
+                        totalExtracted += extracted;
+                        slotCount = limitAfterExtraction(slotCount, extracted, amount - totalExtracted, mode);
                     }
                 }
             } finally {
                 readingIndex = wasReading;
             }
             return totalExtracted;
+        }
+
+        private int limitAfterExtraction(int limit, int extracted, int remaining, Actionable mode) {
+            // Removing a nested inventory can also remove its slots. Never extend an in-progress scan.
+            if (mode == Actionable.MODULATE && extracted > 0 && remaining > 0) {
+                return Math.min(limit, handler.getSlots());
+            }
+            return limit;
         }
 
         /**
@@ -522,7 +535,8 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                         int extracted = wrapHandlerExtract(handler, slot, maxExtract - totalExtracted, false);
                         if (extracted > 0) {
                             totalExtracted += extracted;
-                            if (!itemKey.matches(handler.getStackInSlot(slot))) {
+                            if (totalExtracted == maxExtract || slot >= handler.getSlots()
+                                    || !itemKey.matches(handler.getStackInSlot(slot))) {
                                 break;
                             }
                         } else {
