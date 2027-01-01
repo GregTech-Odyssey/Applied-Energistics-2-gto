@@ -213,12 +213,9 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
 
     @Nullable
     private Device getSchedulableDevice(IGridNode node) {
-        Objects.requireNonNull(node);
-        // 正在执行的节点由本次回调结果决定下一次调度，禁止回调内重复入队。
-        if (currentlyTicking != null && node == currentlyTicking.getNode()) {
-            return null;
-        }
-        return devices.get(node);
+        // 只阻止当前回调重复调度自身。同一节点重新入网后，新注册的设备可以立即唤醒。
+        var device = devices.get(Objects.requireNonNull(node));
+        return device == currentlyTicking ? null : device;
     }
 
     @Override

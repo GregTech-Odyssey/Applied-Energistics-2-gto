@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -127,13 +128,34 @@ class TickManagerServiceTest {
         assertFalse(service.getStatus(node).awake());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void sleepingReplacementCanBeScheduledBeforeOldCallbackReturns(boolean alert) {
+        add(new TickingRequest(1, 1, false, true));
+        when(tickable.getTickingRequest(node)).thenReturn(new TickingRequest(1, 1, true, true));
+        when(tickable.tickingRequest(node, 1)).thenAnswer(invocation -> {
+            service.removeNode(node);
+            service.addNode(node, null);
+            assertTrue(alert ? service.alertDevice(node) : service.wakeDevice(node));
+            assertFalse(service.wakeDevice(node));
+            return TickRateModulation.SLEEP;
+        }).thenReturn(TickRateModulation.SLEEP);
+
+        tick();
+        assertTrue(service.getStatus(node).queued());
+        tick();
+        tick();
+        verify(tickable, times(2)).tickingRequest(eq(node), anyInt());
+        assertFalse(service.getStatus(node).queued());
+    }
+
     @Test
     void callbackCanCancelItsReplacementBeforeTheNextTick() {
         add(new TickingRequest(1, 1, false, true));
         when(tickable.tickingRequest(node, 1)).thenAnswer(invocation -> {
             service.removeNode(node);
             service.addNode(node, null);
-            assertFalse(service.alertDevice(node));
+            assertTrue(service.alertDevice(node));
             service.removeNode(node);
             return TickRateModulation.URGENT;
         });
