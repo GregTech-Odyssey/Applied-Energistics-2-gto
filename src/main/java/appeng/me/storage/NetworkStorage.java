@@ -38,6 +38,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.*;
 import appeng.api.storage.MEStorage;
 import appeng.core.localization.GuiText;
+import appeng.me.helpers.CellTransferSource;
 
 /**
  * Manages all available {@link MEStorage} on the network.
@@ -467,7 +468,7 @@ public final class NetworkStorage implements MEStorage {
         try {
             for (var i = 0; i < size && remaining > 0; i++) {
                 var inv = storages[i];
-                if (isQueuedForRemoval(inv)) {
+                if (shouldSkip(inv, src)) {
                     continue;
                 }
                 remaining -= inv.insert(what, remaining, type, src);
@@ -495,7 +496,7 @@ public final class NetworkStorage implements MEStorage {
         }
     }
 
-    private boolean isQueuedForRemoval(MEStorage inv) {
+    private boolean shouldSkip(MEStorage inv, IActionSource source) {
         if (queuedOperations != null) {
             for (var queuedOperation : queuedOperations) {
                 if (queuedOperation instanceof UnmountOperation(MEStorage storage) && storage == inv) {
@@ -503,7 +504,8 @@ public final class NetworkStorage implements MEStorage {
                 }
             }
         }
-        return false;
+        // 子网通过原有存储总线继续传递操作来源，由各自的网络跳过无限挂载。
+        return source instanceof CellTransferSource && unwrapNetwork(inv) == null && inv.isInfinite();
     }
 
     @Override
@@ -521,7 +523,7 @@ public final class NetworkStorage implements MEStorage {
         try {
             for (var i = size - 1; i >= 0 && extracted < amount; i--) {
                 var inv = storages[i];
-                if (isQueuedForRemoval(inv)) {
+                if (shouldSkip(inv, source)) {
                     continue;
                 }
                 extracted += inv.extract(what, amount - extracted, mode, source);
@@ -564,7 +566,7 @@ public final class NetworkStorage implements MEStorage {
         var firstExclusive = firstMountExclusive
                 && first != null
                 && first == priorityInventory.getLast().storage;
-        if (firstExclusive && !isQueuedForRemoval(first)) {
+        if (firstExclusive && !shouldSkip(first, source)) {
             this.mountsInUse = true;
             try {
                 extracted = first.extract(what, amount, mode, source);
@@ -603,7 +605,7 @@ public final class NetworkStorage implements MEStorage {
         try {
             for (int i = start; i >= 0 && extracted < amount; i--) {
                 var inv = storages[i];
-                if (isQueuedForRemoval(inv)) {
+                if (shouldSkip(inv, source)) {
                     continue;
                 }
                 if (!tracked) {

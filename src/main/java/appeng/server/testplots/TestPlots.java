@@ -42,6 +42,8 @@ import net.minecraft.world.level.material.Fluids;
 
 import appeng.api.config.AccessRestriction;
 import appeng.api.config.Actionable;
+import appeng.api.config.FullnessMode;
+import appeng.api.config.OperationMode;
 import appeng.api.config.RedstoneMode;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
@@ -55,6 +57,7 @@ import appeng.api.util.AEColor;
 import appeng.blockentity.crafting.MolecularAssemblerBlockEntity;
 import appeng.blockentity.misc.InterfaceBlockEntity;
 import appeng.blockentity.storage.DriveBlockEntity;
+import appeng.blockentity.storage.IOPortBlockEntity;
 import appeng.blockentity.storage.SkyStoneTankBlockEntity;
 import appeng.core.AELog;
 import appeng.core.AppEng;
@@ -312,6 +315,51 @@ public final class TestPlots {
             chest.setCell(cellItem);
         });
         plot.creativeEnergyCell("0 -1 0");
+    }
+
+    @TestPlot("io_port_finite_storage")
+    public static void ioPortFiniteStorage(PlotBuilder plot) {
+        var drivePos = BlockPos.ZERO;
+        var portPos = drivePos.east();
+        plot.creativeEnergyCell(drivePos.below());
+        plot.blockEntity(drivePos, AEBlocks.DRIVE, drive -> {
+            drive.getInternalInventory().setItemDirect(0, CreativeCellItem.ofFluids(Fluids.WATER, Fluids.LAVA));
+            drive.getInternalInventory().setItemDirect(1, AEItems.FLUID_CELL_1K.stack());
+        });
+        plot.block(portPos, AEBlocks.IO_PORT);
+        plot.test(helper -> {
+            var drive = (DriveBlockEntity) helper.getBlockEntity(drivePos);
+            var port = (IOPortBlockEntity) helper.getBlockEntity(portPos);
+            var cells = port.getInternalInventory();
+            var lava = AEFluidKey.of(Fluids.LAVA);
+            helper.startSequence()
+                    .thenWaitUntil(
+                            () -> helper.check(helper.getGrid(portPos).getStorageService().getInventory().isInfinite(),
+                                    "Creative cell not mounted"))
+                    .thenExecute(() -> {
+                        var cell = AEItems.FLUID_CELL_1K.stack();
+                        var inventory = StorageCells.getCellInventory(cell, null);
+                        helper.assertEquals(portPos, 4000L,
+                                inventory.insert(lava, 4000, Actionable.MODULATE, new BaseActionSource()));
+                        cells.setItemDirect(0, cell);
+                    })
+                    .thenWaitUntil(() -> helper.check(!cells.getStackInSlot(6).isEmpty(), "Input cell did not empty"))
+                    .thenExecute(() -> {
+                        helper.assertEquals(drivePos, 4000L, drive.getCellInventory(1).getAvailableStacks().get(lava));
+                        port.getConfigManager().putSetting(Settings.OPERATION_MODE, OperationMode.FILL);
+                        port.getConfigManager().putSetting(Settings.FULLNESS_MODE, FullnessMode.HALF);
+                        cells.setItemDirect(0, cells.extractItem(6, 1, false));
+                    })
+                    .thenWaitUntil(() -> helper.check(!cells.getStackInSlot(6).isEmpty(), "Input cell did not return"))
+                    .thenExecute(() -> {
+                        var filled = StorageCells.getCellInventory(cells.getStackInSlot(6), null).getAvailableStacks();
+                        helper.assertEquals(portPos, 4000L, filled.get(lava));
+                        helper.assertEquals(portPos, 0L, filled.get(AEFluidKey.of(Fluids.WATER)));
+                        helper.check(drive.getCellInventory(1).getAvailableStacks().isEmpty(),
+                                "Finite cell did not drain");
+                    })
+                    .thenSucceed();
+        });
     }
 
     @TestPlot("import_exportbus")

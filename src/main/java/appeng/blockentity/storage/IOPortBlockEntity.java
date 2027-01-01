@@ -64,7 +64,7 @@ import appeng.blockentity.grid.AENetworkInvBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
 import appeng.core.settings.TickRates;
-import appeng.me.helpers.MachineSource;
+import appeng.me.helpers.CellTransferSource;
 import appeng.util.ConfigManager;
 import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.CombinedInternalInventory;
@@ -103,7 +103,7 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
         this.manager.registerSetting(Settings.REDSTONE_CONTROLLED, RedstoneMode.IGNORE);
         this.manager.registerSetting(Settings.FULLNESS_MODE, FullnessMode.EMPTY);
         this.manager.registerSetting(Settings.OPERATION_MODE, OperationMode.EMPTY);
-        this.mySrc = new MachineSource(this);
+        this.mySrc = new CellTransferSource(this);
         this.lastRedstoneState = YesNo.UNDECIDED;
 
         this.upgrades = UpgradeInventories.forMachine(AEBlocks.IO_PORT, NUMBER_OF_UPGRADE_SLOTS, this::saveChanges);
@@ -329,6 +329,9 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
     }
 
     private long transferContents(IGrid grid, StorageCell cellInv, long itemsToMove) {
+        if (cellInv.isInfinite()) {
+            return itemsToMove;
+        }
 
         var networkInv = grid.getStorageService().getInventory();
 
@@ -343,9 +346,6 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
             srcList = grid.getStorageService().getCachedInventory();
             destination = cellInv;
         }
-
-        if (src.isInfinite() || destination.isInfinite())
-            return itemsToMove;
 
         var energy = grid.getEnergyService();
         boolean didStuff;
