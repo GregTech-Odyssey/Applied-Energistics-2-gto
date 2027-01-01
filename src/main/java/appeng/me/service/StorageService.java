@@ -90,6 +90,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
     private static final int JOURNAL_MIN_KEYS = 1024;
 
+    // 存储可在卸载后继续持有最后一个读者，标识必须独立于服务的生命周期。
+    private final Object journalReader = new Object();
     private MountContent drainingMount;
     private final java.util.function.ObjLongConsumer<AEKey> journalApplier = (key, amount) -> {
         var content = drainingMount.content;
@@ -196,10 +198,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         var mount = new MountContent();
         // 先登记，保证读取过程中发生的卸载也能移除该条目。
         mountContents.put(inventory, mount);
-        long version = inventory.getChangeVersion();
-        inventory.getAvailableStacks(mount.content);
-        mount.version = version;
-        mount.journaled = armJournal(inventory, version, mount.content.size());
+        readSnapshot(inventory, mount, mount.content, inventory.getChangeVersion());
         return mount;
     }
 
@@ -217,7 +216,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         }
         if (mount.journaled) {
             drainingMount = mount;
-            boolean drained = inventory.drainChanges(this, journalApplier);
+            boolean drained = inventory.drainChanges(journalReader, journalApplier);
             drainingMount = null;
             if (drained) {
                 mount.version = version;
@@ -226,7 +225,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         }
         var fresh = mountScratch;
         fresh.clear();
-        inventory.getAvailableStacks(fresh);
+        readSnapshot(inventory, mount, fresh, version);
         var old = mount.content;
         for (var entry : old) {
             var key = entry.getKey();
@@ -241,15 +240,29 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         old.clear();
         mountScratch = old;
         mount.content = fresh;
-        mount.version = version;
-        mount.journaled = armJournal(inventory, version, mount.content.size());
     }
 
-    private boolean armJournal(MEStorage inventory, long version, int size) {
-        if (version < 0 || size < JOURNAL_MIN_KEYS) {
+    private void readSnapshot(MEStorage inventory, MountContent mount, KeyCounter out, long version) {
+        inventory.getAvailableStacks(out);
+        if (version < 0 && out.size() >= JOURNAL_MIN_KEYS && mountContents.get(inventory) == mount) {
+            // 冷读或全量失效后可能刚生成可用版本。该版本不一定对应刚才复制的内容，
+            // 在已知版本下最多重读一次，复用底层缓存，再确认复制期间版本未变。
+            version = inventory.getChangeVersion();
+            if (version >= 0) {
+                out.clear();
+                inventory.getAvailableStacks(out);
+            }
+        }
+        mount.version = version;
+        mount.journaled = armJournal(inventory, mount, out.size());
+    }
+
+    private boolean armJournal(MEStorage inventory, MountContent mount, int size) {
+        if (mount.version < 0 || size < JOURNAL_MIN_KEYS || mountContents.get(inventory) != mount
+                || inventory.getChangeVersion() != mount.version) {
             return false;
         }
-        inventory.drainChanges(this, MEStorage.IGNORE_CHANGES);
+        inventory.drainChanges(journalReader, MEStorage.IGNORE_CHANGES);
         return true;
     }
 
