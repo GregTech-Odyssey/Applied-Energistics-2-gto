@@ -49,6 +49,7 @@ import appeng.core.definitions.AEItems;
 import appeng.util.ConfigInventory;
 import appeng.util.prioritylist.FuzzyPriorityList;
 import appeng.util.prioritylist.IPartitionList;
+import appeng.util.prioritylist.UnresolvedPriorityList;
 
 public final class BasicCellInventory implements StorageCell {
     private static final int MAX_ITEM_TYPES = 63;
@@ -120,7 +121,9 @@ public final class BasicCellInventory implements StorageCell {
             this.maxItemsPerType = Long.MAX_VALUE;
         }
 
-        this.hasVoidUpgrade = upgrades.isInstalled(AEItems.VOID_CARD);
+        // A missing-only blacklist accepts every key, but cannot authorize destroying overflow.
+        this.hasVoidUpgrade = partitionList != UnresolvedPriorityList.INSTANCE
+                && upgrades.isInstalled(AEItems.VOID_CARD);
     }
 
     @Override

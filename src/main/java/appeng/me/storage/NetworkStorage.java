@@ -25,6 +25,7 @@ import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.items.IItemHandler;
 
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
@@ -41,6 +42,7 @@ import appeng.api.storage.MEStorage;
 import appeng.api.storage.cells.StorageCell;
 import appeng.core.localization.GuiText;
 import appeng.me.cells.BasicCellInventory;
+import appeng.util.ConfigInventory;
 
 /**
  * Manages all available {@link MEStorage} on the network.
@@ -458,105 +460,141 @@ public final class NetworkStorage implements MEStorage {
         return rootResult;
     }
 
-    private static final class SharedPickup {
-        final AEKeyLongMap<AEItemKey> added;
-        long used;
+    private static final class PickupSpace {
+        private final long capacity;
+        private final ExternalStorageFacade.PickupSlots slots;
+        private final AEKeyLongMap<AEItemKey> added;
+        private final AEItemKey[] interfaceKeys;
+        private final long[] interfaceAmounts;
+        private BasicCellInventory.PickupSpace cellSpace;
+        private AEItemKey claimed;
+        private long used;
 
-        SharedPickup(int drops) {
-            added = new AEKeyLongMap<>(drops);
+        PickupSpace(MEStorage target, @Nullable IItemHandler handler) {
+            capacity = target.getSharedItemCapacity();
+            slots = handler == null ? null : new ExternalStorageFacade.PickupSlots(handler);
+            added = capacity > 0 ? new AEKeyLongMap<>(2) : null;
+            if (target instanceof ConfigInventory inventory) {
+                interfaceKeys = new AEItemKey[inventory.size()];
+                interfaceAmounts = new long[inventory.size()];
+            } else {
+                interfaceKeys = null;
+                interfaceAmounts = null;
+            }
+        }
+
+        long reserve(MEStorage mount, MEStorage target, AEItemKey key, long amount, IActionSource source) {
+            if (capacity == used || claimed != null && claimed != key)
+                return 0;
+            long previous = added == null ? used : added.getAmount(key);
+            if (previous > 0) {
+                amount = mount.insert(key, previous + amount, Actionable.SIMULATE, source) - previous;
+                if (amount <= 0)
+                    return 0;
+            }
+            if (added != null) {
+                amount = Math.min(amount, capacity - used);
+                added.addTo(key, amount);
+                used += amount;
+            } else if (target instanceof BasicCellInventory cell) {
+                if (cellSpace == null)
+                    cellSpace = cell.new PickupSpace();
+                return cellSpace.reserve(key, amount, source);
+            } else if (target instanceof ConfigInventory inventory) {
+                return reserveInterface(inventory, key, amount);
+            } else if (slots != null) {
+                return slots.reserve(key, (int) amount);
+            } else {
+                // An opaque inventory can only safely promise space for one distinct key.
+                claimed = key;
+                used += amount;
+            }
+            return amount;
+        }
+
+        private long reserveInterface(ConfigInventory inventory, AEItemKey key, long amount) {
+            long left = amount;
+            for (int i = 0; i < interfaceKeys.length && left > 0; i++) {
+                if (interfaceKeys[i] != null && interfaceKeys[i] != key)
+                    continue;
+                long reserved = interfaceAmounts[i];
+                long accepted = inventory.insert(i, key, reserved + left, Actionable.SIMULATE);
+                if (accepted > reserved) {
+                    interfaceKeys[i] = key;
+                    interfaceAmounts[i] = accepted;
+                    left -= accepted - reserved;
+                }
+            }
+            return amount - left;
         }
     }
 
-    /**
-     * Replay the drops in loot order at each mount. Only the unaccepted remainder reaches the next mount, just as in
-     * insert. No reservations survive this check.
-     */
+    /** Replay actual insertion order, sharing reservations across all paths to the same inventory. */
     public boolean canInsertAll(List<ItemStack> drops, IActionSource source) {
-        if (drops.isEmpty())
-            return true;
-        if (mountsInUse)
-            return false;
-        int pending = drops.size();
-        var keys = new AEItemKey[pending];
-        var remaining = new int[pending];
-        for (int i = 0; i < pending; i++) {
-            var drop = drops.get(i);
-            keys[i] = AEItemKey.of(drop);
-            if (keys[i] == null)
+        var reservations = new Reference2ReferenceOpenHashMap<Object, PickupSpace>(2);
+        for (var drop : drops) {
+            var key = AEItemKey.of(drop);
+            int count = drop.getCount();
+            if (key == null || reservePickup(key, count, source, reservations) != count)
                 return false;
-            remaining[i] = drop.getCount();
         }
+        return true;
+    }
 
+    private long reservePickup(AEItemKey key, long amount, IActionSource source,
+            Reference2ReferenceOpenHashMap<Object, PickupSpace> reservations) {
+        if (mountsInUse)
+            return 0;
         var mounts = getTypeMounts(AEKeyTypes.ITEMS).storages;
-        Reference2ReferenceOpenHashMap<Object, SharedPickup> reservations = null;
+        long remaining = amount;
         mountsInUse = true;
         try {
             for (var mount : mounts) {
                 if (isQueuedForRemoval(mount))
                     continue;
                 var target = mount;
-                boolean voidOverflow = false;
+                MEStorage voidDelegate = null;
                 while (target instanceof DelegatingMEInventory wrapper) {
                     wrapper.syncDelegate();
-                    // This bus consumes any allowed overflow. Still simulate the mount for filters and permissions.
-                    if (wrapper instanceof MEInventoryHandler handler && handler.voidOverflow) {
-                        voidOverflow = true;
-                        break;
-                    }
                     target = wrapper.getDelegate();
+                    if (voidDelegate == null && wrapper instanceof MEInventoryHandler handler
+                            && handler.voidsOverflow())
+                        voidDelegate = target;
                 }
-                if (target instanceof CompositeStorage composite) {
+                if (target instanceof CompositeStorage composite)
                     target = composite.forKeyType(AEKeyTypes.ITEMS);
-                }
-                long capacity = voidOverflow || target == null ? -1 : target.getSharedItemCapacity();
-                if (capacity == 0)
+                if (target == null)
                     continue;
-                SharedPickup shared = null;
-                if (capacity > 0) {
-                    if (reservations == null)
-                        reservations = new Reference2ReferenceOpenHashMap<>(Math.min(mounts.length, keys.length));
-                    var identity = target.getResourceIdentity();
-                    shared = reservations.computeIfAbsent(identity != null ? identity : target,
-                            ignored -> new SharedPickup(keys.length));
-                }
-                var slots = ExternalStorageFacade.pickupSlots(target);
-                BasicCellInventory.PickupSpace space = null;
-                AEItemKey claimed = null;
-                long reserved = 0;
-                for (int i = 0; i < keys.length; i++) {
-                    if (shared != null && shared.used >= capacity)
-                        break;
-                    if (remaining[i] == 0)
-                        continue;
-                    var key = keys[i];
-                    // For opaque handlers only one distinct key can claim the same capacity.
-                    if (claimed != null && claimed != key)
-                        continue;
-                    long previous = shared == null ? reserved : shared.added.getAmount(key);
-                    long accepted = mount.insert(key, previous + remaining[i], Actionable.SIMULATE, source) - previous;
-                    if (accepted <= 0)
-                        continue;
-                    if (shared != null) {
-                        // Only earlier drops of this key count against its input limit, but all consume space.
-                        accepted = Math.min(accepted, capacity - shared.used);
-                        shared.added.addTo(key, accepted);
-                        shared.used += accepted;
-                    } else if (target instanceof BasicCellInventory cell) {
-                        if (space == null)
-                            space = cell.new PickupSpace();
-                        accepted = space.reserve(key, accepted, source);
-                    } else if (slots != null) {
-                        accepted = slots.reserve(key, (int) accepted);
-                    } else if (!voidOverflow && !(target instanceof StorageCell cell && cell.isInfinite())) {
-                        claimed = key;
-                        reserved += accepted;
+
+                // Check the entire route first, including access restrictions and filters.
+                long allowed = mount.insert(key, remaining, Actionable.SIMULATE, source);
+                if (allowed <= 0)
+                    continue;
+                // Voided overflow consumes no space, but another route can reach the same delegate.
+                long accepted = voidDelegate == null ? allowed
+                        : voidDelegate.insert(key, allowed, Actionable.SIMULATE, source);
+                if (target instanceof NetworkStorage network) {
+                    if (accepted > 0)
+                        accepted = network.reservePickup(key, accepted, source, reservations);
+                } else if (accepted > 0 && !(target instanceof StorageCell cell && cell.isInfinite())) {
+                    // Separate buses can wrap the same Forge handler in distinct facades.
+                    var handler = ExternalStorageFacade.pickupHandler(target);
+                    var identity = handler == null ? target.getResourceIdentity() : handler;
+                    if (identity == null)
+                        identity = target;
+                    var space = reservations.get(identity);
+                    if (space == null) {
+                        space = new PickupSpace(target, handler);
+                        reservations.put(identity, space);
                     }
-                    remaining[i] -= (int) accepted;
-                    if (remaining[i] == 0 && --pending == 0)
-                        return true;
+                    accepted = space.reserve(voidDelegate == null ? mount : voidDelegate, target, key, accepted,
+                            source);
                 }
+                remaining -= voidDelegate == null ? accepted : allowed;
+                if (remaining == 0)
+                    break;
             }
-            return false;
+            return amount - remaining;
         } finally {
             mountsInUse = false;
             flushQueuedOperations();

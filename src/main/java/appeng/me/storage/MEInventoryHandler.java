@@ -27,6 +27,7 @@ import appeng.api.stacks.KeyVisitor;
 import appeng.api.storage.MEStorage;
 import appeng.util.prioritylist.DefaultPriorityList;
 import appeng.util.prioritylist.IPartitionList;
+import appeng.util.prioritylist.UnresolvedPriorityList;
 
 public class MEInventoryHandler extends DelegatingMEInventory {
     private long configStamp = MEStorage.nextChangeVersion();
@@ -88,6 +89,10 @@ public class MEInventoryHandler extends DelegatingMEInventory {
         this.voidOverflow = voidOverflow;
     }
 
+    boolean voidsOverflow() {
+        return voidOverflow && partitionList != UnresolvedPriorityList.INSTANCE;
+    }
+
     @Override
     public int operationTime() {
         return super.operationTime() + (partitionList.isEmpty() ? 0 : 1);
@@ -100,7 +105,7 @@ public class MEInventoryHandler extends DelegatingMEInventory {
         }
 
         final var inserted = super.insert(what, amount, mode, source);
-        return this.voidOverflow ? amount : inserted;
+        return voidsOverflow() ? amount : inserted;
     }
 
     @Override

@@ -363,9 +363,9 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
 
     // Only the ordinary Forge adapter inserts slot by slot. Direct handlers have their own routing.
     @Nullable
-    static PickupSlots pickupSlots(MEStorage target) {
+    static IItemHandler pickupHandler(MEStorage target) {
         return target instanceof ItemHandlerFacade facade && !(facade instanceof ItemHandlerMEFacade)
-                ? new PickupSlots(facade.handler)
+                ? facade.handler
                 : null;
     }
 
@@ -373,7 +373,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         private final IItemHandler handler;
         private final Int2ObjectOpenHashMap<ItemStack> claimed = new Int2ObjectOpenHashMap<>(2);
 
-        private PickupSlots(IItemHandler handler) {
+        PickupSlots(IItemHandler handler) {
             this.handler = handler;
         }
 
