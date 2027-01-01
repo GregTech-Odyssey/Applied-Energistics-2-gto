@@ -71,6 +71,35 @@ class AvailableStacksCacheTest {
     }
 
     @Test
+    void failedRefreshLeavesTheSnapshotInvalidUntilTheNextRead() {
+        cache.setTickUpdate(false);
+        contents.add(first, 12);
+        var original = cache.getAvailableStacksCache();
+        long version = cache.getVersion();
+
+        cache.markAsDirty(first);
+        TickHandler.INSTANCE.tickCounter++;
+        var failure = new IllegalStateException();
+        cache.setAdder(out -> {
+            out.add(second, 1);
+            assertSame(original, cache.getAvailableStacksCache());
+            assertEquals(version, cache.getVersion());
+            throw failure;
+        });
+        assertSame(failure, assertThrows(IllegalStateException.class, cache::getAvailableStacksCache));
+        assertEquals(-1, cache.getVersion());
+
+        cache.setAdder(out -> out.add(first, 24));
+        var refreshed = cache.getAvailableStacksCache();
+        assertEquals(24, refreshed.get(first));
+        assertEquals(0, refreshed.get(second));
+        assertEquals(12, original.get(first));
+        assertTrue(cache.getVersion() > version);
+        TickHandler.INSTANCE.tickCounter++;
+        assertSame(refreshed, cache.getAvailableStacksCache());
+    }
+
+    @Test
     void explicitRefreshDetectsChangesWithoutMutatingEarlierResults() {
         contents.add(first, 12);
         assertTrue(cache.updateCache());

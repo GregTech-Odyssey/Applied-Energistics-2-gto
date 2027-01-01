@@ -314,16 +314,21 @@ public interface MEStorage {
         }
 
         private KeyCounter refresh(long tick) {
-            lastTick = tick;
-            needUpdate = false;
-            version = VERSIONS.incrementAndGet();
-
             // 读者可能跨 tick 继续遍历旧结果，刷新时不能清空已返回的计数器。
             var next = keyCounter.isEmpty()
                     ? new KeyCounter()
                     : new KeyCounter(new AEKeyLongMap<>(keyCounter.size()));
-            adder.accept(next);
+            // 嵌套读取沿用上一份快照，填充失败时允许同一 tick 再次读取。
+            lastTick = tick;
+            needUpdate = false;
+            try {
+                adder.accept(next);
+            } catch (Throwable t) {
+                invalidateCache();
+                throw t;
+            }
             keyCounter = next;
+            version = VERSIONS.incrementAndGet();
             return next;
         }
 
