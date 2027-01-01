@@ -205,7 +205,7 @@ public interface MEStorage {
         private boolean tickUpdate = true;
         private boolean needUpdate = true;
 
-        private KeyCounter keyCounter;
+        private KeyCounter keyCounter = new KeyCounter();
         private Consumer<KeyCounter> adder;
 
         public AvailableStacksCache() {
@@ -284,13 +284,12 @@ public interface MEStorage {
                 java.util.Arrays.fill(journalRecent, null);
             }
             journalSize = 0;
-            var counter = keyCounter;
-            journalCap = Math.min(JOURNAL_LIMIT, Math.max(128, counter == null ? 0 : counter.size() >> 3));
+            journalCap = Math.min(JOURNAL_LIMIT, Math.max(128, keyCounter.size() >> 3));
         }
 
         public void invalidateCache() {
             needUpdate = true;
-            lastTick = 0;
+            lastTick = -1;
             journalOverflow = true;
         }
 
@@ -314,30 +313,33 @@ public interface MEStorage {
             return tickUpdate || needUpdate ? -1 : version;
         }
 
-        public boolean updateCache() {
-            lastTick = TickHandler.INSTANCE.tickCounter;
+        private KeyCounter refresh(long tick) {
+            lastTick = tick;
             needUpdate = false;
             version = VERSIONS.incrementAndGet();
-            AEKeyLongMap<AEKey> tmp;
-            var counter = keyCounter;
-            if (counter == null) {
-                keyCounter = counter = new KeyCounter();
-                tmp = AEKeyLongMap.EMPTY;
-            } else {
-                tmp = counter.getMap().clone();
-                counter.clear();
-            }
-            adder.accept(counter);
-            if (tmp.size() != counter.size()) {
+
+            // 读者可能跨 tick 继续遍历旧结果，刷新时不能清空已返回的计数器。
+            var next = keyCounter.isEmpty()
+                    ? new KeyCounter()
+                    : new KeyCounter(new AEKeyLongMap<>(keyCounter.size()));
+            adder.accept(next);
+            keyCounter = next;
+            return next;
+        }
+
+        public boolean updateCache() {
+            var previous = keyCounter.getMap();
+            var counter = refresh(TickHandler.INSTANCE.tickCounter);
+            if (previous.size() != counter.size()) {
                 return true;
             }
             for (var entry : counter) {
-                var old = tmp.getAmount(entry.getKey());
+                var old = previous.getAmount(entry.getKey());
                 if (old == 0 || old != entry.getLongValue()) {
                     return true;
                 }
             }
-            for (var oldKey : tmp.keySet()) {
+            for (var oldKey : previous.keySet()) {
                 if (!counter.contains(oldKey)) {
                     return true;
                 }
@@ -345,23 +347,17 @@ public interface MEStorage {
             return false;
         }
 
+        /**
+         * Returns a shared snapshot for read-only use. Later refreshes leave its entries intact.
+         */
         public KeyCounter getAvailableStacksCache() {
-            var counter = keyCounter;
             if (needUpdate || tickUpdate) {
                 var tick = TickHandler.INSTANCE.tickCounter;
                 if (tick != lastTick) {
-                    needUpdate = false;
-                    version = VERSIONS.incrementAndGet();
-                    lastTick = tick;
-                    if (counter == null) {
-                        keyCounter = counter = new KeyCounter();
-                    } else {
-                        counter.clear();
-                    }
-                    adder.accept(counter);
+                    return refresh(tick);
                 }
             }
-            return counter;
+            return keyCounter;
         }
     }
 
