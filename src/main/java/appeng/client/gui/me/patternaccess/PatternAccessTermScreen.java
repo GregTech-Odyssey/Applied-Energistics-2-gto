@@ -627,8 +627,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     private void reinitialize() {
-        this.children().removeAll(this.renderables);
-        this.renderables.clear();
+        this.clearWidgets();
         this.init();
     }
 

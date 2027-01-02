@@ -15,7 +15,8 @@ import appeng.api.stacks.AEKeyObjectMap;
  */
 final class CraftingMaterialSearch<T> {
     private final Function<T, AEKey> keyExtractor;
-    private final AEKeyObjectMap<AEKey, String> names = new AEKeyObjectMap<>();
+    private AEKeyObjectMap<AEKey, String> names = new AEKeyObjectMap<>();
+    private AEKeyObjectMap<AEKey, String> nextNames = new AEKeyObjectMap<>();
     private final ObjectArrayList<T> matches = new ObjectArrayList<>();
     private List<T> lastEntries = Collections.emptyList();
     private String searchTerm = "";
@@ -29,6 +30,11 @@ final class CraftingMaterialSearch<T> {
         var normalized = searchTerm.strip().toLowerCase(Locale.ROOT);
         if (!this.searchTerm.equals(normalized)) {
             this.searchTerm = normalized;
+            if (normalized.isEmpty()) {
+                names.clear();
+                matches.clear();
+                lastEntries = Collections.emptyList();
+            }
             dirty = true;
         }
     }
@@ -38,6 +44,11 @@ final class CraftingMaterialSearch<T> {
             return entries;
         }
         if (dirty || entries != lastEntries) {
+            // CPU updates replace the list even when most materials are unchanged.
+            boolean newSnapshot = entries != lastEntries;
+            if (newSnapshot) {
+                nextNames.ensureCapacity(entries.size());
+            }
             matches.clear();
             matches.ensureCapacity(entries.size());
             for (int i = 0; i < entries.size(); i++) {
@@ -49,11 +60,19 @@ final class CraftingMaterialSearch<T> {
                 var name = names.get(key);
                 if (name == null) {
                     name = key.getDisplayName().getString().toLowerCase(Locale.ROOT);
-                    names.put(key, name);
+                }
+                if (newSnapshot) {
+                    nextNames.put(key, name);
                 }
                 if (name.contains(searchTerm)) {
                     matches.add(entry);
                 }
+            }
+            if (newSnapshot) {
+                names.clear();
+                var oldNames = names;
+                names = nextNames;
+                nextNames = oldNames;
             }
             lastEntries = entries;
             dirty = false;

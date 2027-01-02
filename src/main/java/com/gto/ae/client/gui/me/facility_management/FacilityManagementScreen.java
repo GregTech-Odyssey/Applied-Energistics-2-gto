@@ -577,6 +577,8 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
 
     public void clear() {
         this.byFacilityUniqueId.clear();
+        this.statsRowScrollLevels.clear();
+        this.configScrollLevels.clear();
         // invalid caches on refresh
         this.refreshList();
     }
@@ -596,6 +598,8 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
         var removed = byFacilityUniqueId.remove(facilityId);
 
         if (removed != null) {
+            statsRowScrollLevels.remove(facilityId);
+            configScrollLevels.remove(facilityId);
             refreshScheduled = true;
         }
     }
@@ -713,8 +717,7 @@ public class FacilityManagementScreen<C extends FacilityManagementMenu> extends 
     }
 
     private void reinitialize() {
-        this.children().removeAll(this.renderables);
-        this.renderables.clear();
+        this.clearWidgets();
         this.init();
     }
 

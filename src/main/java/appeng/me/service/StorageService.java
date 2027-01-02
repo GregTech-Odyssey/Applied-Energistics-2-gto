@@ -109,7 +109,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
         KeyCounter content = new KeyCounter();
         long version = -1;
-        boolean journaled;
+        // 多个过滤挂载可共用底层日志。读者按挂载隔离，卸载后也不会反向持有快照或服务。
+        Object journalReader;
     }
 
     public StorageService() {
@@ -199,7 +200,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         long version = inventory.getChangeVersion();
         inventory.getAvailableStacks(mount.content);
         mount.version = version;
-        mount.journaled = armJournal(inventory, version, mount.content.size());
+        armJournal(inventory, mount, mount.content.size());
         return mount;
     }
 
@@ -215,9 +216,9 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         if (version >= 0 && version == mount.version) {
             return;
         }
-        if (mount.journaled) {
+        if (mount.journalReader != null) {
             drainingMount = mount;
-            boolean drained = inventory.drainChanges(this, journalApplier);
+            boolean drained = inventory.drainChanges(mount.journalReader, journalApplier);
             drainingMount = null;
             if (drained) {
                 mount.version = version;
@@ -242,15 +243,19 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         mountScratch = old;
         mount.content = fresh;
         mount.version = version;
-        mount.journaled = armJournal(inventory, version, mount.content.size());
+        armJournal(inventory, mount, mount.content.size());
     }
 
-    private boolean armJournal(MEStorage inventory, long version, int size) {
-        if (version < 0 || size < JOURNAL_MIN_KEYS) {
-            return false;
+    private void armJournal(MEStorage inventory, MountContent mount, int size) {
+        if (mount.version < 0 || size < JOURNAL_MIN_KEYS || mountContents.get(inventory) != mount
+                || inventory.getChangeVersion() != mount.version) {
+            mount.journalReader = null;
+            return;
         }
-        inventory.drainChanges(this, MEStorage.IGNORE_CHANGES);
-        return true;
+        if (mount.journalReader == null) {
+            mount.journalReader = new Object();
+        }
+        inventory.drainChanges(mount.journalReader, MEStorage.IGNORE_CHANGES);
     }
 
     private void adjustCached(AEKey key, long delta) {
