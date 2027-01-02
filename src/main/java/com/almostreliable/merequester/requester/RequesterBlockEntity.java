@@ -63,6 +63,7 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
     private final IActionSource actionSource;
 
     private RequesterService requesterService;
+    private boolean online;
     private long grantedTick = -1;
     private int deferredSlot = -1;
     private TickRateModulation currentTickRate = TickRateModulation.IDLE;
@@ -190,16 +191,14 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
 
     void joinGrid(RequesterService service) {
         requesterService = service;
+        online = getMainNode().isActive();
         restoreReservations();
     }
 
     private void restoreReservations() {
-        if (requesterService == null || !getMainNode().isActive())
+        if (!online)
             return;
         for (int i = 0; i < requestStatus.length; i++) {
-            // A channel notification need not change active state. Keep pending calculations reserved.
-            if (requestStatus[i] instanceof PlanState)
-                continue;
             var storage = storageManager.get(i);
             var request = requests.get(i);
             if (requestStatus[i] instanceof LinkState && request.getKey() != null) {
@@ -229,13 +228,21 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
         suspendRequests();
         storageManager.detach();
         requesterService = null;
+        online = false;
         grantedTick = -1;
         deferredSlot = -1;
     }
 
     @Override
     public void onMainNodeStateChanged(IGridNodeListener.State reason) {
-        if (getMainNode().isActive()) {
+        // Every repath reports all nodes as inactive, then notifies again in the same tick once booting is done.
+        if (!getMainNode().hasGridBooted())
+            return;
+        boolean active = getMainNode().isActive();
+        if (active == online || requesterService == null)
+            return;
+        online = active;
+        if (active) {
             restoreReservations();
             wake();
         } else {

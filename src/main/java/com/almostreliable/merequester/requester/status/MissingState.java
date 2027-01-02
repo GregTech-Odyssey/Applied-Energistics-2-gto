@@ -9,7 +9,8 @@ import appeng.api.stacks.AEKey;
 import appeng.hooks.ticking.TickHandler;
 
 public class MissingState implements StatusState {
-    static final MissingState NO_PATTERN = new MissingState(null, 0, 0);
+    /** Nothing to track, so every scheduled tick checks again. */
+    static final MissingState NO_HINT = new MissingState(null, 0, 0);
     @Nullable
     private final AEKey missing;
     private final long usedAmount;
