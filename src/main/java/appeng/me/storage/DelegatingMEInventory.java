@@ -63,7 +63,7 @@ public class DelegatingMEInventory implements MEStorage {
         if (delegate == null)
             return delegateStamp;
         long v = delegate.getChangeVersion();
-        return v < 0 ? -1 : v ^ (delegateStamp * 0x9E3779B97F4A7C15L);
+        return v < 0 ? -1 : (v ^ (delegateStamp * 0x9E3779B97F4A7C15L)) & Long.MAX_VALUE;
     }
 
     @Nullable

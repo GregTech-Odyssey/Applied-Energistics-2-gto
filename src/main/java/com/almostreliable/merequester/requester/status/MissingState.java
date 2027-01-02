@@ -5,42 +5,38 @@ import javax.annotation.Nullable;
 import com.almostreliable.merequester.requester.RequesterBlockEntity;
 
 import appeng.api.networking.ticking.TickRateModulation;
+import appeng.api.stacks.AEKey;
+import appeng.hooks.ticking.TickHandler;
 
 public class MissingState implements StatusState {
-
+    /** Nothing to track, so every scheduled tick checks again. */
+    static final MissingState NO_HINT = new MissingState(null, 0, 0);
     @Nullable
-    private PlanState simulatedPlanState;
+    private final AEKey missing;
+    private final long usedAmount;
+    private final long patterns;
+    private final long retryAt;
 
-    MissingState() {
+    MissingState(@Nullable AEKey missing, long usedAmount, long patterns) {
+        this.missing = missing;
+        this.usedAmount = usedAmount;
+        this.patterns = patterns;
+        // A missing key is only a hint: substitutions or an alternative path may become available.
+        retryAt = TickHandler.INSTANCE.getCurrentTick() + 600;
     }
 
     @Override
     public StatusState handle(RequesterBlockEntity host, int slot) {
-        // re-run the crafting job plan to see if we are still missing ingredients
-        if (simulatedPlanState != null) {
-            var planSim = simulatedPlanState.handle(host, slot);
-            simulatedPlanState = null;
-            return planSim;
-        }
+        var next = IDLE.handle(host, slot);
+        if (next != REQUEST)
+            return next;
 
-        var idleSim = IDLE.handle(host, slot);
-        if (idleSim == IDLE || idleSim == EXPORT) {
-            // idle simulation returning idle means a request is no
-            // longer required because we have enough items
-            // idle state returning export should not be possible,
-            // but just in case, we will return to idle to handle it
-            return IDLE;
-        }
-
-        // idle sim returned that we can request
-        var requestSim = REQUEST.handle(host, slot);
-        if (requestSim == IDLE) {
-            return IDLE;
-        }
-
-        // request sim returned that we can start planning
-        simulatedPlanState = (PlanState) requestSim;
-        return this;
+        var grid = host.getMainNodeGrid();
+        if (missing != null && TickHandler.INSTANCE.getCurrentTick() < retryAt
+                && grid.getCraftingService().getCraftingProviders().getLastModifiedOnTick() == patterns
+                && grid.getStorageService().getCachedInventory().get(missing) <= usedAmount)
+            return this;
+        return REQUEST;
     }
 
     @Override

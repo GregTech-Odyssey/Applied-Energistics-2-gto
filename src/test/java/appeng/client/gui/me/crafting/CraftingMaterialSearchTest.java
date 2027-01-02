@@ -120,6 +120,28 @@ class CraftingMaterialSearchTest {
         }
     }
 
+    @Test
+    void reusesOnlyNamesFromTheCurrentSnapshot() {
+        var iron = key(AEKey.class, "Iron");
+        var gold = key(AEKey.class, "Gold");
+        var search = new CraftingMaterialSearch<AEKey>(key -> key);
+        search.setSearchTerm("ir");
+        assertEquals(List.of(iron), search.filter(List.of(iron, gold)));
+        var updated = List.of(iron);
+        assertEquals(updated, search.filter(updated));
+        search.setSearchTerm("GOLD");
+        assertTrue(search.filter(updated).isEmpty());
+        assertEquals(List.of(gold), search.filter(List.of(gold, iron)));
+        verify(iron).getDisplayName();
+        verify(gold, times(2)).getDisplayName();
+
+        search.setSearchTerm("");
+        assertSame(updated, search.filter(updated));
+        search.setSearchTerm("iron");
+        assertEquals(updated, search.filter(updated));
+        verify(iron, times(2)).getDisplayName();
+    }
+
     private static <K extends AEKey> K key(Class<K> type, String name) {
         var key = mock(type);
         when(key.getDisplayName()).thenReturn(Component.literal(name));

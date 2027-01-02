@@ -89,9 +89,19 @@ public class RequesterTerminalScreen<T extends RequesterTerminalMenu> extends Ab
 
     @Override
     public void updateFromMenu(long id, String name, long sortBy, RequesterSyncPacket.Slot[] slots) {
+        // Search depends on names and keys. Counts, enabled flags and job progress update the rows in place.
+        if (!refreshList && !searchField.getValue().isEmpty()) {
+            var requester = byId.get(id);
+            if (requester != null) {
+                for (var slot : slots) {
+                    if (requester.getRequests().getKey(slot.index()) != slot.key()) {
+                        refreshList = true;
+                        break;
+                    }
+                }
+            }
+        }
         super.updateFromMenu(id, name, sortBy, slots);
-        if (!searchField.getValue().isEmpty())
-            refreshList = true;
     }
 
     @Override
@@ -160,10 +170,8 @@ public class RequesterTerminalScreen<T extends RequesterTerminalMenu> extends Ab
         reinitialize();
     }
 
-    @SuppressWarnings("SuspiciousMethodCalls")
     private void reinitialize() {
-        children().removeAll(renderables);
-        renderables.clear();
+        clearWidgets();
         init();
     }
 

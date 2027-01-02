@@ -183,7 +183,9 @@ public class MolecularAssemblerBlockEntity extends AENetworkInvBlockEntity
 
             // Only accept our own crafting patterns!
             if (isEmpty && patternDetails instanceof IMolecularAssemblerSupportedPattern pattern) {
-                // We only support fluid and item stacks
+                if (table.length != pattern.getInputs().length) {
+                    return false;
+                }
 
                 // Snapshot the pushed ingredients so a rejected push can hand them back untouched.
                 var backup = copyTable(table);
@@ -192,11 +194,9 @@ public class MolecularAssemblerBlockEntity extends AENetworkInvBlockEntity
                 this.myPlan = pattern;
                 this.pushDirection = where;
 
-                this.fillGrid(table, pattern);
-
                 // A push the grid cannot assemble must be refused here. Accepting it leaves the grid full while
                 // hasMats() stays false, so the node sleeps with a stored plan and no later push can get in.
-                if (this.hasMats()) {
+                if (this.fillGrid(table, pattern) && this.hasMats()) {
                     this.updateSleepiness();
                     this.saveChanges();
                     return true;
@@ -214,16 +214,16 @@ public class MolecularAssemblerBlockEntity extends AENetworkInvBlockEntity
         return false;
     }
 
-    private void fillGrid(KeyCounter[] table, IMolecularAssemblerSupportedPattern adapter) {
+    private boolean fillGrid(KeyCounter[] table, IMolecularAssemblerSupportedPattern adapter) {
         adapter.fillCraftingGrid(table, this.gridInv::setItemDirect);
 
-        // Sanity check
         for (var list : table) {
             list.removeZeros();
             if (!list.isEmpty()) {
-                throw new RuntimeException("Could not fill grid with some items, including " + list.iterator().next());
+                return false;
             }
         }
+        return true;
     }
 
     /**

@@ -19,6 +19,7 @@
 package appeng.client.gui.me.patternaccess;
 
 import appeng.api.implementations.blockentities.PatternContainerGroup;
+import appeng.api.stacks.AEKey;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.menu.implementations.PatternAccessTermMenu;
 import appeng.util.inv.AppEngInternalInventory;
@@ -39,6 +40,8 @@ public class PatternContainerRecord implements Comparable<PatternContainerRecord
 
     // The client-side representation of the machine's inventory, which is only used for display purposes
     private final AppEngInternalInventory inventory;
+    final AEKey[] primaryOutputs;
+    final int[] revisions;
 
     /**
      * Used to sort this record in the pattern access terminal's table, comes from
@@ -48,6 +51,8 @@ public class PatternContainerRecord implements Comparable<PatternContainerRecord
 
     public PatternContainerRecord(long serverId, int slots, long order, PatternContainerGroup group) {
         this.inventory = new AppEngInternalInventory(slots);
+        this.primaryOutputs = new AEKey[slots];
+        this.revisions = new int[slots];
         this.group = group;
         this.searchName = group.name().getString().toLowerCase();
         this.serverId = serverId;

@@ -32,12 +32,19 @@ import appeng.api.config.CpuSelectionMode;
 public interface ICraftingCPU {
 
     /**
-     * @return true if the CPU currently has a job.
+     * @return true if the CPU is occupied, including pending returns to storage.
      */
     boolean isBusy();
 
     /**
-     * @return The status of the current job (that is if {@link #isBusy()} was true).
+     * @return true if the CPU currently has a job.
+     */
+    default boolean hasJob() {
+        return isBusy();
+    }
+
+    /**
+     * @return The status of the current job (that is if {@link #hasJob()} was true).
      */
     @Nullable
     CraftingJobStatus getJobStatus();

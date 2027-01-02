@@ -136,22 +136,31 @@ public class Repo implements IClientRepo {
         // Update the local entry
         if (!serverEntry.isMeaningful()) {
             entries.remove(serverEntry.getSerial());
-            byKey.remove(localEntry.getWhat());
-            craftableKeys.remove(localEntry.getWhat());
+            removeFromIndexes(localEntry);
         } else if (serverEntry.getWhat() == null) {
-            entries.put(serverEntry.getSerial(), new GridInventoryEntry(
+            var updated = new GridInventoryEntry(
                     serverEntry.getSerial(),
                     localEntry.getWhat(),
                     serverEntry.getStoredAmount(),
                     serverEntry.getRequestableAmount(),
-                    serverEntry.isCraftable()));
-            byKey.put(localEntry.getWhat(), entries.get(serverEntry.getSerial()));
-            putCraftable(serverEntry);
+                    serverEntry.isCraftable());
+            entries.put(updated.getSerial(), updated);
+            byKey.put(updated.getWhat(), updated);
+            putCraftable(updated);
         } else {
+            if (serverEntry.getWhat() != localEntry.getWhat()) {
+                removeFromIndexes(localEntry);
+            }
             entries.put(serverEntry.getSerial(), serverEntry);
             byKey.put(serverEntry.getWhat(), serverEntry);
             putCraftable(serverEntry);
         }
+    }
+
+    private void removeFromIndexes(GridInventoryEntry entry) {
+        byKey.remove(entry.getWhat());
+        craftableKeys.remove(entry.getWhat());
+        search.invalidate(entry);
     }
 
     private void putCraftable(GridInventoryEntry entry) {
@@ -451,6 +460,7 @@ public class Repo implements IClientRepo {
 
     public final void clear() {
         this.entries.clear();
+        this.search.clearCache();
         this.byKey.clear();
         this.craftableKeys.clear();
         this.view.clear();

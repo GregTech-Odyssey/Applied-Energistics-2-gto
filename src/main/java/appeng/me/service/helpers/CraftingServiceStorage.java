@@ -37,38 +37,36 @@ import appeng.me.service.CraftingService;
  * <li>Intercept crafted item injections and forward them to the CPUs.</li>
  * </ul>
  */
-public class CraftingServiceStorage implements IStorageProvider {
+public class CraftingServiceStorage implements IStorageProvider, MEStorage {
     private final CraftingService craftingService;
-    private final MEStorage inventory = new MEStorage() {
-
-        @Override
-        public boolean supportsKeyType(AEKeyType<?> type) {
-            return true;
-        }
-
-        @Override
-        public int operationTime() {
-            return craftingService.craftingCPUClusters.isEmpty() ? 0 : 1 + craftingService.getCpus().size();
-        }
-
-        @Override
-        public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
-            // Item interception logic
-            return craftingService.insertIntoCpus(what, amount, mode);
-        }
-
-        @Override
-        public Component getDescription() {
-            return GuiText.AutoCrafting.text();
-        }
-    };
 
     public CraftingServiceStorage(CraftingService craftingService) {
         this.craftingService = craftingService;
     }
 
     @Override
+    public boolean supportsKeyType(AEKeyType<?> type) {
+        return true;
+    }
+
+    @Override
+    public int operationTime() {
+        return craftingService.craftingCPUClusters.isEmpty() ? 0 : 1 + craftingService.getCpus().size();
+    }
+
+    @Override
+    public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
+        // Item interception logic
+        return craftingService.insertIntoCpus(what, amount, mode);
+    }
+
+    @Override
+    public Component getDescription() {
+        return GuiText.AutoCrafting.text();
+    }
+
+    @Override
     public void mountInventories(IStorageMounts mounts) {
-        mounts.mount(inventory, Integer.MAX_VALUE);
+        mounts.mount(this, Integer.MAX_VALUE);
     }
 }

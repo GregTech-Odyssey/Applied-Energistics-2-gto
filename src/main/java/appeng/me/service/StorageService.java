@@ -109,7 +109,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
         KeyCounter content = new KeyCounter();
         long version = -1;
-        boolean journaled;
+        // 多个过滤挂载可共用底层日志。读者按挂载隔离，卸载后也不会反向持有快照或服务。
+        Object journalReader;
     }
 
     public StorageService() {
@@ -192,14 +193,27 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         cachedAvailableStacks.removeEmptySubmaps();
     }
 
+    private long readSnapshot(MEStorage inventory, MountContent mount, KeyCounter out, long version) {
+        inventory.getAvailableStacks(out);
+        if (version < 0 && out.size() >= JOURNAL_MIN_KEYS && mountContents.get(inventory) == mount) {
+            // 冷读或全量失效后可能刚生成可用版本。该版本不一定对应刚才复制的内容，
+            // 在已知版本下最多重读一次，复用底层缓存，再确认复制期间版本未变。
+            version = inventory.getChangeVersion();
+            if (version >= 0) {
+                out.clear();
+                inventory.getAvailableStacks(out);
+            }
+        }
+        return version;
+    }
+
     private MountContent readMount(MEStorage inventory) {
         var mount = new MountContent();
         // 先登记，保证读取过程中发生的卸载也能移除该条目。
         mountContents.put(inventory, mount);
-        long version = inventory.getChangeVersion();
-        inventory.getAvailableStacks(mount.content);
+        long version = readSnapshot(inventory, mount, mount.content, inventory.getChangeVersion());
         mount.version = version;
-        mount.journaled = armJournal(inventory, version, mount.content.size());
+        armJournal(inventory, mount, mount.content.size());
         return mount;
     }
 
@@ -215,9 +229,9 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         if (version >= 0 && version == mount.version) {
             return;
         }
-        if (mount.journaled) {
+        if (mount.journalReader != null) {
             drainingMount = mount;
-            boolean drained = inventory.drainChanges(this, journalApplier);
+            boolean drained = inventory.drainChanges(mount.journalReader, journalApplier);
             drainingMount = null;
             if (drained) {
                 mount.version = version;
@@ -226,7 +240,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         }
         var fresh = mountScratch;
         fresh.clear();
-        inventory.getAvailableStacks(fresh);
+        version = readSnapshot(inventory, mount, fresh, version);
         var old = mount.content;
         for (var entry : old) {
             var key = entry.getKey();
@@ -242,15 +256,19 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         mountScratch = old;
         mount.content = fresh;
         mount.version = version;
-        mount.journaled = armJournal(inventory, version, mount.content.size());
+        armJournal(inventory, mount, mount.content.size());
     }
 
-    private boolean armJournal(MEStorage inventory, long version, int size) {
-        if (version < 0 || size < JOURNAL_MIN_KEYS) {
-            return false;
+    private void armJournal(MEStorage inventory, MountContent mount, int size) {
+        if (mount.version < 0 || size < JOURNAL_MIN_KEYS || mountContents.get(inventory) != mount
+                || inventory.getChangeVersion() != mount.version) {
+            mount.journalReader = null;
+            return;
         }
-        inventory.drainChanges(this, MEStorage.IGNORE_CHANGES);
-        return true;
+        if (mount.journalReader == null) {
+            mount.journalReader = new Object();
+        }
+        inventory.drainChanges(mount.journalReader, MEStorage.IGNORE_CHANGES);
     }
 
     private void adjustCached(AEKey key, long delta) {
@@ -302,12 +320,13 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             for (var what : pendingWatcherKeys) {
                 var newAmount = cachedAvailableStacks.get(what);
                 if (newAmount != cachedAvailableAmounts.getAmount(what)) {
-                    postWatcherUpdate(what, newAmount);
+                    // A callback can add watchers, which must not start from the amount being replaced.
                     if (newAmount == 0) {
                         cachedAvailableAmounts.removeLong(what);
                     } else {
                         cachedAvailableAmounts.set(what, newAmount);
                     }
+                    postWatcherUpdate(what, newAmount);
                 }
             }
             pendingWatcherKeys.clear();
@@ -320,12 +339,12 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             var what = entry.getKey();
             var newAmount = cachedAvailableStacks.get(what);
             if (newAmount != entry.getLongValue()) {
-                postWatcherUpdate(what, newAmount);
                 if (newAmount == 0) {
                     it.remove();
                 } else {
                     entry.setValue(newAmount);
                 }
+                postWatcherUpdate(what, newAmount);
             }
         }
 
@@ -333,8 +352,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             var what = entry.getKey();
             var newAmount = entry.getLongValue();
             if (newAmount != cachedAvailableAmounts.getAmount(what)) {
-                postWatcherUpdate(what, newAmount);
                 cachedAvailableAmounts.set(what, newAmount);
+                postWatcherUpdate(what, newAmount);
             }
         });
     }
@@ -401,6 +420,11 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     @Override
     public MEStorage getInventory() {
         return storage;
+    }
+
+    @Override
+    public long getWatcherAmount(AEKey key) {
+        return cachedAvailableAmounts.getAmount(key);
     }
 
     @Override

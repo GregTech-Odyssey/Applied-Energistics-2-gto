@@ -46,8 +46,14 @@ public class RequesterTerminalMenu extends AbstractRequesterMenu {
         super.broadcastChanges();
 
         IGrid grid = getGrid();
-        if (grid == null)
+        if (grid == null) {
+            if (!byRequester.isEmpty()) {
+                byId.clear();
+                byRequester.clear();
+                Platform.sendClearData(getPlayer());
+            }
             return;
+        }
 
         if (membershipChanged(grid)) {
             sendFullUpdate(grid);
@@ -87,7 +93,10 @@ public class RequesterTerminalMenu extends AbstractRequesterMenu {
         // clear the current data on the client
         Platform.sendClearData(getPlayer());
 
-        for (var requester : grid.getActiveMachines(RequesterBlockEntity.class)) {
+        for (var node : grid.getMachineNodes(RequesterBlockEntity.class)) {
+            if (!node.isActive())
+                continue;
+            var requester = (RequesterBlockEntity) node.getOwner();
             byRequester.put(requester, createTracker(requester));
         }
 
@@ -119,8 +128,11 @@ public class RequesterTerminalMenu extends AbstractRequesterMenu {
 
     private boolean membershipChanged(IGrid grid) {
         int total = 0;
-        for (var requester : grid.getActiveMachines(RequesterBlockEntity.class)) {
-            RequestTracker requestTracker = byRequester.get(requester);
+        // A requester has exactly one main node. Avoid rebuilding a deduplicated set on every broadcast.
+        for (var node : grid.getMachineNodes(RequesterBlockEntity.class)) {
+            if (!node.isActive())
+                continue;
+            RequestTracker requestTracker = byRequester.get(node.getOwner());
             if (requestTracker == null || requestTracker.nameChanged()) {
                 return true;
             }
