@@ -331,6 +331,51 @@ class RequesterTest {
     }
 
     @Test
+    void requesterJoiningDuringPublicationUsesTheNewAmount() {
+        joinDuringPublication(false);
+    }
+
+    @Test
+    void requesterJoiningDuringFullPublicationUsesTheNewAmount() {
+        joinDuringPublication(true);
+    }
+
+    private void joinDuringPublication(boolean full) {
+        var storage = mountStock();
+        // 发信器在库存回调中同步触发反相触发总线，把请求器所在子网并入当前网络。
+        var emitter = mock(IStorageWatcherNode.class);
+        var emitterNode = mock(IGridNode.class);
+        when(emitterNode.getService(IStorageWatcherNode.class)).thenReturn(emitter);
+        doAnswer(call -> {
+            call.getArgument(0, IStackWatcher.class).setWatchAll(true);
+            return null;
+        }).when(emitter).updateWatcher(any());
+        storage.addNode(emitterNode, null);
+        stock.set(key, 2);
+        publish(storage);
+        var joined = new Host[1];
+        doAnswer(call -> {
+            var host = joined[0] = new Host();
+            when(host.node.getService(IStorageWatcherNode.class)).thenReturn(host.getStorageManager());
+            storage.addNode(host.node, null);
+            return null;
+        }).when(emitter).onStackChange(key, 0);
+        stock.remove(key);
+        if (full)
+            storage.invalidateCache();
+        publish(storage);
+        assertNotSame(TickRateModulation.SLEEP, joined[0].tick());
+        assertEquals(1, calculations);
+    }
+
+    private static void publish(StorageService storage) {
+        for (int i = 0; i < 10; i++) {
+            TickHandler.INSTANCE.tickCounter++;
+            storage.onServerEndTick(null);
+        }
+    }
+
+    @Test
     void firstExportBeforeLazyInventoryRefreshCountsOnlyOnce() {
         var storage = mountStock();
         when(inventory.insert(eq(key), eq(1L), eq(Actionable.MODULATE), any())).thenAnswer(call -> {

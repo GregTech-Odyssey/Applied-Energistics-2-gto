@@ -302,12 +302,13 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             for (var what : pendingWatcherKeys) {
                 var newAmount = cachedAvailableStacks.get(what);
                 if (newAmount != cachedAvailableAmounts.getAmount(what)) {
-                    postWatcherUpdate(what, newAmount);
+                    // A callback can add watchers, which must not start from the amount being replaced.
                     if (newAmount == 0) {
                         cachedAvailableAmounts.removeLong(what);
                     } else {
                         cachedAvailableAmounts.set(what, newAmount);
                     }
+                    postWatcherUpdate(what, newAmount);
                 }
             }
             pendingWatcherKeys.clear();
@@ -320,12 +321,12 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             var what = entry.getKey();
             var newAmount = cachedAvailableStacks.get(what);
             if (newAmount != entry.getLongValue()) {
-                postWatcherUpdate(what, newAmount);
                 if (newAmount == 0) {
                     it.remove();
                 } else {
                     entry.setValue(newAmount);
                 }
+                postWatcherUpdate(what, newAmount);
             }
         }
 
@@ -333,8 +334,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             var what = entry.getKey();
             var newAmount = entry.getLongValue();
             if (newAmount != cachedAvailableAmounts.getAmount(what)) {
-                postWatcherUpdate(what, newAmount);
                 cachedAvailableAmounts.set(what, newAmount);
+                postWatcherUpdate(what, newAmount);
             }
         });
     }
