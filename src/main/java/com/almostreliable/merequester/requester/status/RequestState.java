@@ -14,14 +14,14 @@ public class RequestState implements StatusState {
     public StatusState handle(RequesterBlockEntity owner, int index) {
         var storage = owner.getStorageManager();
         var amountToCraft = storage.computeAmountToCraft(index);
-        if (amountToCraft <= 0)
+        if (amountToCraft <= 0 || !storage.stillNeeded(index))
             return IDLE;
         var key = owner.getRequests().getKey(index);
 
         var crafting = owner.getMainNodeGrid().getCraftingService();
         if (!crafting.isCraftable(key) && !crafting.canEmitFor(key))
             return MissingState.NO_PATTERN;
-        if (!storage.stillNeeded(index) || !owner.tryStart(index))
+        if (!owner.tryStart(index))
             return IDLE;
 
         long patterns = crafting.getCraftingProviders().getLastModifiedOnTick();

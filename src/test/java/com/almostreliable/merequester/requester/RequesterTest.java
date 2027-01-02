@@ -37,6 +37,7 @@ import appeng.api.networking.IManagedGridNode;
 import appeng.api.networking.IStackWatcher;
 import appeng.api.networking.crafting.*;
 import appeng.api.networking.storage.IStorageService;
+import appeng.api.networking.storage.IStorageWatcherNode;
 import appeng.api.networking.ticking.ITickManager;
 import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.stacks.AEKey;
@@ -81,6 +82,7 @@ class RequesterTest {
         when(grid.getCraftingService()).thenReturn(crafting);
         when(grid.getTickManager()).thenReturn(ticks);
         when(storage.getCachedInventory()).thenReturn(stock);
+        when(storage.getWatcherAmount(any())).thenCallRealMethod();
         when(storage.getInventory()).thenReturn(inventory);
         when(crafting.getCraftingProviders()).thenReturn(providers);
         when(key.getAmountPerUnit()).thenReturn(1);
@@ -277,16 +279,17 @@ class RequesterTest {
         service.onServerStartTick();
         stock.set(key, 1);
         peer.tick();
+        assertNotSame(TickRateModulation.SLEEP, host.tick());
         assertEquals(1, calculations);
         stock.remove(key);
         service.onServerStartTick();
         host.tick();
+        assertEquals(2, calculations);
         peer.tick();
         assertEquals(2, calculations);
     }
 
-    @Test
-    void firstExportBeforeLazyInventoryRefreshCountsOnlyOnce() {
+    private StorageService mountStock() {
         var storage = new StorageService();
         when(grid.getStorageService()).thenReturn(storage);
         when(key.getType()).thenReturn(mock(AEKeyType.class));
@@ -296,11 +299,41 @@ class RequesterTest {
             call.getArgument(0, KeyCounter.class).addAll(stock);
             return null;
         }).when(inventory).getAvailableStacks(any());
+        storage.addGlobalStorageProvider(mounts -> mounts.mount(inventory));
+        return storage;
+    }
+
+    @Test
+    void transientStockAtRegistrationCannotLeaveRequesterAsleep() {
+        var storage = mountStock();
+        stock.set(key, 1);
+        var host = new Host();
+        when(host.node.getService(IStorageWatcherNode.class)).thenReturn(host.getStorageManager());
+        storage.addNode(host.node, null);
+        when(crafting.isCraftable(key)).thenReturn(false);
+        var rate = host.tick();
+        assertEquals(RequestStatus.IDLE, host.getRequests().get(0).getClientStatus());
+        assertEquals(0, calculations);
+        clearInvocations(ticks);
+        stock.remove(key);
+        for (int i = 0; i < 10; i++) {
+            TickHandler.INSTANCE.tickCounter++;
+            storage.onServerEndTick(null);
+        }
+        verifyNoInteractions(ticks);
+        assertNotSame(TickRateModulation.SLEEP, rate);
+        when(crafting.isCraftable(key)).thenReturn(true);
+        host.tick();
+        assertEquals(1, calculations);
+    }
+
+    @Test
+    void firstExportBeforeLazyInventoryRefreshCountsOnlyOnce() {
+        var storage = mountStock();
         when(inventory.insert(eq(key), eq(1L), eq(Actionable.MODULATE), any())).thenAnswer(call -> {
             stock.add(key, 1);
             return 1L;
         });
-        storage.addGlobalStorageProvider(mounts -> mounts.mount(inventory));
         var host = new Host();
         host.getRequests().get(0).updateAmount(2);
         host.getStorageManager().get(0).update(key, 1);

@@ -150,10 +150,8 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
     void reconcileExport(int slot) {
         // 同一轮内刚入网的产物计入库存。下次调度时即使净变化为零、没有监听回调，也必须结清。
         var storage = storages[slot];
-        if (storage != null && storage.pendingAmount > 0) {
+        if (storage != null && storage.pendingAmount > 0)
             storage.pendingAmount = 0;
-            computeKnownAmount(slot);
-        }
     }
 
     void clear(int slot) {
@@ -195,10 +193,8 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
         var key = host.getRequests().getKey(slot);
         if (key == null)
             return;
-        get(slot).knownAmount = host.getMainNodeGrid()
-                .getStorageService()
-                .getCachedInventory()
-                .get(key);
+        // Only the watcher baseline is safe for sleeping. stillNeeded checks live stock before planning.
+        get(slot).knownAmount = host.getMainNodeGrid().getStorageService().getWatcherAmount(key);
     }
 
     public static class Storage implements TagSerializable<CompoundTag> {
