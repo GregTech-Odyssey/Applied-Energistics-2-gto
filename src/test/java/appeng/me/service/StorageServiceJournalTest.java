@@ -21,6 +21,8 @@ import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.hooks.ticking.TickHandler;
+import appeng.me.storage.DelegatingMEInventory;
+import appeng.me.storage.MEInventoryHandler;
 import appeng.me.storage.NetworkStorage;
 
 class StorageServiceJournalTest {
@@ -78,6 +80,34 @@ class StorageServiceJournalTest {
         cell.contents.remove(key);
         cell.cache.markAsDirty(key);
         assertFalse(refresh().contains(key));
+        assertEquals(reads, cell.reads);
+    }
+
+    @Test
+    void wrappersPreserveValidVersionsAndUseDeltasAfterInvalidation() {
+        for (var material : KEYS) {
+            cell.contents.set(material, 1);
+        }
+        var delegate = new DelegatingMEInventory(cell);
+        var handler = new MEInventoryHandler(delegate);
+        assertEquals(-1, handler.getChangeVersion());
+        network.mount(0, handler);
+        assertEquals(1024, refresh().size());
+        for (int i = 0; i < 8; i++) {
+            delegate.setDelegate(cell);
+            assertTrue(delegate.getChangeVersion() >= 0);
+            assertTrue(handler.getChangeVersion() >= 0);
+        }
+        for (int i = 0; i < 8; i++) {
+            handler.setAllowExtraction(true);
+            assertTrue(handler.getChangeVersion() >= 0);
+        }
+        cell.cache.invalidateCache();
+        assertEquals(-1, handler.getChangeVersion());
+        assertEquals(1024, refresh().size());
+        int reads = cell.reads;
+        cell.set(key, 7);
+        assertEquals(7, refresh().get(key));
         assertEquals(reads, cell.reads);
     }
 
