@@ -16,12 +16,13 @@ import appeng.api.stacks.*;
 import appeng.api.storage.KeyTypedStorage;
 import appeng.api.storage.MEStorage;
 import appeng.core.localization.GuiText;
+import appeng.me.helpers.CellTransferSource;
 
 /**
  * Combines the per-key-type storages one face exposes. Listing is live until the owner starts ticking it as a
  * {@link ITickingMonitor}; from then on it is cached and refreshed per tick.
  */
-public class CompositeStorage implements KeyTypedStorage, ITickingMonitor {
+public class CompositeStorage implements KeyTypedStorage, ITickingMonitor, CellTransferSource.ForwardingStorage {
 
     private static final AEKeyType[] NO_TYPES = new AEKeyType[0];
     private static final MEStorage[] NO_STORAGES = new MEStorage[0];
@@ -170,7 +171,7 @@ public class CompositeStorage implements KeyTypedStorage, ITickingMonitor {
     @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
         var storage = storageFor(what);
-        if (storage == null) {
+        if (storage == null || NetworkStorage.skipInfinite(storage, source)) {
             return 0;
         }
         var inserted = storage.insert(what, amount, mode, source);
@@ -183,7 +184,7 @@ public class CompositeStorage implements KeyTypedStorage, ITickingMonitor {
     @Override
     public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
         var storage = storageFor(what);
-        if (storage == null) {
+        if (storage == null || NetworkStorage.skipInfinite(storage, source)) {
             return 0;
         }
         var extracted = storage.extract(what, amount, mode, source);

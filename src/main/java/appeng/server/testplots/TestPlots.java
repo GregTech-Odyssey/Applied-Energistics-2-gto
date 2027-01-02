@@ -21,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
@@ -49,6 +50,7 @@ import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.pathing.ChannelMode;
+import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.orientation.BlockOrientation;
 import appeng.api.parts.PartHelper;
 import appeng.api.stacks.*;
@@ -75,6 +77,7 @@ import appeng.server.testworld.Plot;
 import appeng.server.testworld.PlotBuilder;
 import appeng.server.testworld.TestCraftingJob;
 import appeng.util.CraftingRecipeUtil;
+import appeng.util.SettingsFrom;
 
 public final class TestPlots {
     private static final List<Class<?>> PLOT_CLASSES = new ArrayList<>();
@@ -357,6 +360,48 @@ public final class TestPlots {
                         helper.assertEquals(portPos, 0L, filled.get(AEFluidKey.of(Fluids.WATER)));
                         helper.check(drive.getCellInventory(1).getAvailableStacks().isEmpty(),
                                 "Finite cell did not drain");
+                    })
+                    .thenSucceed();
+        });
+    }
+
+    @TestPlot("io_port_pending_transfer")
+    public static void ioPortPendingTransfer(PlotBuilder plot) {
+        var drivePos = BlockPos.ZERO;
+        var portPos = drivePos.east();
+        plot.creativeEnergyCell(drivePos.below());
+        plot.block(drivePos, AEBlocks.DRIVE);
+        plot.block(portPos, AEBlocks.IO_PORT);
+        plot.test(helper -> {
+            var drive = (DriveBlockEntity) helper.getBlockEntity(drivePos);
+            var port = (IOPortBlockEntity) helper.getBlockEntity(portPos);
+            var cells = port.getInternalInventory();
+            var lava = AEFluidKey.of(Fluids.LAVA);
+            helper.startSequence()
+                    .thenWaitUntil(() -> helper.check(port.getMainNode().isActive(), "Port inactive"))
+                    .thenExecute(() -> {
+                        var tag = new CompoundTag();
+                        tag.put("pendingTransfer", GenericStack.writeTag(new GenericStack(lava, 4000)));
+                        port.importSettings(SettingsFrom.DISMANTLE_ITEM, tag, null);
+                        port.getConfigManager().putSetting(Settings.OPERATION_MODE, OperationMode.FILL);
+                        port.getConfigManager().putSetting(Settings.FULLNESS_MODE, FullnessMode.HALF);
+                        cells.setItemDirect(0, AEItems.ITEM_CELL_1K.stack());
+                        cells.setItemDirect(1, AEItems.ITEM_CELL_1K.stack());
+                        var node = helper.getGridNode(portPos);
+                        helper.assertEquals(portPos, TickRateModulation.IDLE, port.tickingRequest(node, 1));
+                        helper.check(!cells.getStackInSlot(0).isEmpty() && !cells.getStackInSlot(1).isEmpty(),
+                                "Blocked fill ejected input cells");
+                        cells.extractItem(0, 1, false);
+                        cells.extractItem(1, 1, false);
+                        helper.check(!port.getTickingRequest(node).isSleeping(), "Pending fill put port to sleep");
+                        drive.getInternalInventory().setItemDirect(0, AEItems.FLUID_CELL_1K.stack());
+                    })
+                    .thenWaitUntil(() -> helper.check(drive.getCellInventory(0).getAvailableStacks().get(lava) == 4000,
+                            "Pending fill did not return to network"))
+                    .thenExecute(() -> {
+                        var saved = new CompoundTag();
+                        port.exportSettings(SettingsFrom.DISMANTLE_ITEM, saved, null);
+                        helper.check(!saved.contains("pendingTransfer"), "Returned fluid retained by port");
                     })
                     .thenSucceed();
         });
