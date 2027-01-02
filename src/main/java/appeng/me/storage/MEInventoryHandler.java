@@ -134,7 +134,7 @@ public class MEInventoryHandler extends DelegatingMEInventory {
     @Override
     public long getChangeVersion() {
         long v = super.getChangeVersion();
-        return v < 0 ? -1 : v ^ (configStamp * 0xC2B2AE3D27D4EB4FL);
+        return v < 0 ? -1 : (v ^ (configStamp * 0xC2B2AE3D27D4EB4FL)) & Long.MAX_VALUE;
     }
 
     @Override
