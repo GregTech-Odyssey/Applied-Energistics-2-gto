@@ -118,16 +118,14 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
             this.interests);
     private final IEnergyService energyGrid;
     private final AEKeySet<AEKey> currentlyCrafting = new AEKeySet<>();
-    private final AEKeySet<AEKey> currentlyCraftable = new AEKeySet<>();
     private long lastProcessedCraftingLogicChangeTick;
-    private long lastProcessedCraftableChangeTick;
+    private long lastCraftableDispatchTick = -1;
     private boolean updateList = false;
 
     public CraftingService(IGrid grid, IStorageService storageGrid, IEnergyService energyGrid) {
         this.grid = grid;
         this.energyGrid = energyGrid;
         this.lastProcessedCraftingLogicChangeTick = TickHandler.INSTANCE.getCurrentTick();
-        this.lastProcessedCraftableChangeTick = TickHandler.INSTANCE.getCurrentTick();
 
         storageGrid.addGlobalStorageProvider(new CraftingServiceStorage(this));
     }
@@ -164,7 +162,7 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
 
             // Notify watchers about items no longer being crafted, but only if there can be changes and there are
             // watchers
-            if (!interests.isEmpty() && !(previouslyCrafting.isEmpty() && currentlyCrafting.isEmpty())) {
+            if (!interestManager.isEmpty() && !(previouslyCrafting.isEmpty() && currentlyCrafting.isEmpty())) {
                 var changed = new AEKeySet<AEKey>();
                 changed.addAll(Sets.difference(previouslyCrafting, currentlyCrafting));
                 changed.addAll(Sets.difference(currentlyCrafting, previouslyCrafting));
@@ -179,31 +177,19 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
             }
         }
 
-        // Throttle updates of craftables to once every 10 ticks
-        if (lastProcessedCraftableChangeTick != craftingProviders.getLastModifiedOnTick()) {
-            lastProcessedCraftableChangeTick = craftingProviders.getLastModifiedOnTick();
-
-            // If everything is empty, there's nothing to do
-            if (!currentlyCraftable.isEmpty() || !craftingProviders.getCraftableKeys().isEmpty()
-                    || !craftingProviders.getEmittableKeys().isEmpty()) {
-                Set<AEKey> previouslyCraftable = currentlyCraftable.isEmpty() ? Collections.emptySet()
-                        : currentlyCraftable.clone();
-                this.currentlyCraftable.clear();
-                currentlyCraftable.addAll(craftingProviders.getCraftableKeys());
-                currentlyCraftable.addAll(craftingProviders.getEmittableKeys());
-
-                // Only perform the change tracking if there are watchers
-                if (!interests.isEmpty()) {
-                    var changedCraftable = new AEKeySet<AEKey>();
-                    changedCraftable.addAll(Sets.difference(previouslyCraftable, currentlyCraftable));
-                    changedCraftable.addAll(Sets.difference(currentlyCraftable, previouslyCraftable));
-                    for (var what : changedCraftable) {
-                        for (var watcher : interestManager.get(what)) {
-                            watcher.getHost().onCraftableChange(what);
-                        }
-                        for (var watcher : interestManager.getAllStacksWatchers()) {
-                            watcher.getHost().onCraftableChange(what);
-                        }
+        // Provider changes can share a tick with grid creation or a watcher callback.
+        // Drain once per processed tick so changes made by callbacks wait for the next one.
+        long currentTick = TickHandler.INSTANCE.getCurrentTick();
+        if (lastCraftableDispatchTick != currentTick) {
+            lastCraftableDispatchTick = currentTick;
+            var changes = craftingProviders.takeCraftableChanges();
+            if (changes != null && !interestManager.isEmpty()) {
+                for (var what : changes) {
+                    for (var watcher : interestManager.get(what)) {
+                        watcher.getHost().onCraftableChange(what);
+                    }
+                    for (var watcher : interestManager.getAllStacksWatchers()) {
+                        watcher.getHost().onCraftableChange(what);
                     }
                 }
             }
