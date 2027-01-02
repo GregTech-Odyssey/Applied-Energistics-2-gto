@@ -37,9 +37,11 @@ import appeng.api.implementations.items.IFacadeItem;
 import appeng.api.parts.IFacadePart;
 import appeng.api.parts.IPartCollisionHelper;
 import appeng.api.parts.PartHelper;
+import appeng.api.util.DimensionalBlockPos;
 import appeng.hooks.BlockAttackHook;
 import appeng.items.parts.FacadeItem;
 import appeng.util.InteractionUtil;
+import appeng.util.Platform;
 
 import com.gto.ae.core.localization.ExtendedLangs;
 
@@ -88,6 +90,10 @@ public class FacadePart implements IFacadePart {
         BlockState state = facadePart.getBlockState();
         var properties = state.getProperties();
         if (properties.isEmpty()) {
+            return;
+        }
+        // This event fires before vanilla checks spawn protection and the world border.
+        if (!Platform.hasPermissions(new DimensionalBlockPos(level, event.getPos()), player)) {
             return;
         }
         event.setCanceled(true);
