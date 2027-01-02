@@ -315,9 +315,8 @@ public interface MEStorage {
 
         private KeyCounter refresh(long tick) {
             // 读者可能跨 tick 继续遍历旧结果，刷新时不能清空已返回的计数器。
-            var next = keyCounter.isEmpty()
-                    ? new KeyCounter()
-                    : new KeyCounter(new AEKeyLongMap<>(keyCounter.size()));
+            // 旧大小只用于逐键填充。空结果无需建表，批量填充按实际大小分配或直接克隆。
+            var next = new KeyCounter(keyCounter.size());
             // 嵌套读取沿用上一份快照，填充失败时允许同一 tick 再次读取。
             lastTick = tick;
             needUpdate = false;

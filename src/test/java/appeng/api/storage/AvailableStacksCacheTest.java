@@ -7,8 +7,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyLongMap;
+import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.hooks.ticking.TickHandler;
+import appeng.util.ConfigInventory;
 
 class AvailableStacksCacheTest {
     private final long savedTick = TickHandler.INSTANCE.tickCounter;
@@ -40,6 +43,7 @@ class AvailableStacksCacheTest {
         TickHandler.INSTANCE.tickCounter++;
         var empty = cache.getAvailableStacksCache();
         assertTrue(empty.isEmpty());
+        assertSame(AEKeyLongMap.EMPTY, empty.getMap());
         TickHandler.INSTANCE.tickCounter++;
         assertSame(empty, cache.getAvailableStacksCache());
 
@@ -97,6 +101,52 @@ class AvailableStacksCacheTest {
         assertTrue(cache.getVersion() > version);
         TickHandler.INSTANCE.tickCounter++;
         assertSame(refreshed, cache.getAvailableStacksCache());
+    }
+
+    @Test
+    void configListenerSeesEveryEditWithinOneTick() {
+        class Filter {
+            final ConfigInventory config = ConfigInventory.configStacks(null, 1, this::refresh, true);
+            KeyCounter snapshot;
+
+            void refresh() {
+                snapshot = config.getAvailableStacks();
+            }
+        }
+        var filter = new Filter();
+        filter.refresh();
+        filter.config.setStack(0, new GenericStack(first, 12));
+        var previous = filter.snapshot;
+        assertEquals(12, previous.get(first));
+        filter.config.setStack(0, new GenericStack(second, 24));
+        assertEquals(0, filter.snapshot.get(first));
+        assertEquals(24, filter.snapshot.get(second));
+        assertEquals(12, previous.get(first));
+        filter.config.setStack(0, null);
+        assertTrue(filter.snapshot.isEmpty());
+    }
+
+    @Test
+    void failedExplicitRefreshCanRetryAndKeepsChangesDuringRetryDirty() {
+        cache.setTickUpdate(false);
+        contents.add(first, 12);
+        var original = cache.getAvailableStacksCache();
+        cache.setAdder(out -> {
+            out.add(second, 3);
+            throw new IllegalStateException();
+        });
+        assertThrows(IllegalStateException.class, cache::updateCache);
+        assertEquals(-1, cache.getVersion());
+        cache.setAdder(out -> {
+            out.add(first, 12);
+            cache.markAsDirty(second);
+        });
+        assertFalse(cache.updateCache());
+        assertEquals(-1, cache.getVersion());
+        cache.setAdder(out -> out.add(second, 42));
+        TickHandler.INSTANCE.tickCounter++;
+        assertEquals(42, cache.getAvailableStacksCache().get(second));
+        assertEquals(12, original.get(first));
     }
 
     @Test
