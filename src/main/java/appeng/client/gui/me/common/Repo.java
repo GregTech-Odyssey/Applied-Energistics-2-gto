@@ -138,14 +138,15 @@ public class Repo implements IClientRepo {
             entries.remove(serverEntry.getSerial());
             removeFromIndexes(localEntry);
         } else if (serverEntry.getWhat() == null) {
-            entries.put(serverEntry.getSerial(), new GridInventoryEntry(
+            var updated = new GridInventoryEntry(
                     serverEntry.getSerial(),
                     localEntry.getWhat(),
                     serverEntry.getStoredAmount(),
                     serverEntry.getRequestableAmount(),
-                    serverEntry.isCraftable()));
-            byKey.put(localEntry.getWhat(), entries.get(serverEntry.getSerial()));
-            putCraftable(serverEntry);
+                    serverEntry.isCraftable());
+            entries.put(updated.getSerial(), updated);
+            byKey.put(updated.getWhat(), updated);
+            putCraftable(updated);
         } else {
             if (serverEntry.getWhat() != localEntry.getWhat()) {
                 removeFromIndexes(localEntry);
