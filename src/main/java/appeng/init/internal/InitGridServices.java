@@ -18,6 +18,8 @@
 
 package appeng.init.internal;
 
+import com.almostreliable.merequester.requester.RequesterService;
+
 import appeng.api.networking.GridServices;
 import appeng.api.networking.crafting.ICraftingService;
 import appeng.api.networking.energy.IEnergyService;
@@ -46,6 +48,7 @@ public final class InitGridServices {
         GridServices.register(P2PService.class, P2PService.class);
         GridServices.register(ISpatialService.class, SpatialPylonService.class);
         GridServices.register(ICraftingService.class, CraftingService.class);
+        GridServices.register(RequesterService.class, RequesterService.class);
         GridServices.register(StatisticsService.class, StatisticsService.class);
     }
 }

@@ -12,21 +12,29 @@ public class RequestState implements StatusState {
 
     @Override
     public StatusState handle(RequesterBlockEntity owner, int index) {
-        var amountToCraft = owner.getStorageManager().computeAmountToCraft(index);
-        if (amountToCraft <= 0)
+        var storage = owner.getStorageManager();
+        var amountToCraft = storage.computeAmountToCraft(index);
+        if (amountToCraft <= 0 || !storage.stillNeeded(index))
             return IDLE;
         var key = owner.getRequests().getKey(index);
 
-        var future = owner.getMainNodeGrid()
-                .getCraftingService()
-                .beginCraftingCalculation(
-                        owner.getLevel(),
-                        owner::getActionSource,
-                        key,
-                        amountToCraft,
-                        CalculationStrategy.CRAFT_LESS);
+        var crafting = owner.getMainNodeGrid().getCraftingService();
+        if (!crafting.isCraftable(key) && !crafting.canEmitFor(key))
+            return MissingState.NO_PATTERN;
+        if (!owner.tryStart(index))
+            return IDLE;
 
-        return new PlanState(future, amountToCraft);
+        long patterns = crafting.getCraftingProviders().getLastModifiedOnTick();
+        var future = crafting.beginCraftingCalculation(
+                owner.getLevel(),
+                owner::getActionSource,
+                key,
+                amountToCraft,
+                CalculationStrategy.CRAFT_LESS);
+
+        storage.reserve(index, key, amountToCraft);
+        return new PlanState(future, amountToCraft, patterns,
+                owner.getRequests().get(index).getClientStatus() == RequestStatus.MISSING);
     }
 
     @Override

@@ -18,18 +18,25 @@ public class ExportState implements StatusState {
             return IDLE;
         }
 
+        var key = storageManager.getKey();
+        var grid = host.getMainNodeGrid();
+        var storage = grid.getStorageService();
+        // Freeze the lazy inventory snapshot before adding this tick's exports to the grid ledger.
+        storage.getCachedInventory();
         var inserted = StorageHelper.poweredInsert(
-                host.getMainNodeGrid().getEnergyService(),
-                host.getMainNodeGrid().getStorageService().getInventory(),
-                storageManager.getKey(),
+                grid.getEnergyService(),
+                storage.getInventory(),
+                key,
                 storageManager.getBufferAmount(),
                 host.getActionSource(),
                 Actionable.MODULATE);
 
         var remaining = storageManager.compute(inserted);
-        // 重载后一次调度可从空闲经导出回到空闲，状态未变也要保存已扣减的缓冲。
-        if (inserted > 0)
+        // 部分导出后状态可能不变，也要保存已扣减的缓冲。
+        if (inserted > 0) {
+            host.getStorageManager().exported(index, key, inserted);
             host.saveChanges();
+        }
         if (remaining)
             return this;
         return inserted > 0 ? REQUEST : IDLE;

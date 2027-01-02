@@ -27,6 +27,7 @@ import java.util.Set;
 
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IGridService;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.IStorageProvider;
@@ -52,6 +53,14 @@ public interface IStorageService extends IGridService {
      * @return The cached stacks of this network. Does not return a copy. <strong>Do not modify!</strong>
      */
     KeyCounter getCachedInventory();
+
+    /**
+     * The amount against which the next {@link IStorageWatcherNode} notification is compared. Services that batch
+     * notifications must override this as the inventory can change and return to this amount between notifications.
+     */
+    default long getWatcherAmount(AEKey key) {
+        return getCachedInventory().get(key);
+    }
 
     /**
      * Adds a {@link IStorageProvider} that is not associated with a specific {@link appeng.api.networking.IGridNode }.

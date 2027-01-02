@@ -430,6 +430,11 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     }
 
     @Override
+    public long getWatcherAmount(AEKey key) {
+        return cachedAvailableAmounts.getAmount(key);
+    }
+
+    @Override
     public void addGlobalStorageProvider(IStorageProvider provider) {
         var state = new ProviderState(provider);
         this.globalProviders.add(state);

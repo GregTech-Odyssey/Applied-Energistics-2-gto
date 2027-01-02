@@ -154,6 +154,10 @@ public class NetworkCraftingProviders {
         return this.emitableItems.containsKey(someItem);
     }
 
+    public boolean hasPattern(IPatternDetails pattern) {
+        return craftingMethods.containsKey(pattern);
+    }
+
     public Iterable<ICraftingProvider> getMediums(IPatternDetails key) {
         var mediumList = this.craftingMethods.get(key);
         return Objects.requireNonNullElse(mediumList, Collections.emptyList());
