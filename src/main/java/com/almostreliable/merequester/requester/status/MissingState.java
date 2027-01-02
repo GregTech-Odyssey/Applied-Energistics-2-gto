@@ -9,14 +9,16 @@ import appeng.api.stacks.AEKey;
 import appeng.hooks.ticking.TickHandler;
 
 public class MissingState implements StatusState {
-    static final MissingState NO_PATTERN = new MissingState(null, 0);
+    static final MissingState NO_PATTERN = new MissingState(null, 0, 0);
     @Nullable
     private final AEKey missing;
+    private final long usedAmount;
     private final long patterns;
     private final long retryAt;
 
-    MissingState(@Nullable AEKey missing, long patterns) {
+    MissingState(@Nullable AEKey missing, long usedAmount, long patterns) {
         this.missing = missing;
+        this.usedAmount = usedAmount;
         this.patterns = patterns;
         // A missing key is only a hint: substitutions or an alternative path may become available.
         retryAt = TickHandler.INSTANCE.getCurrentTick() + 600;
@@ -31,7 +33,7 @@ public class MissingState implements StatusState {
         var grid = host.getMainNodeGrid();
         if (missing != null && TickHandler.INSTANCE.getCurrentTick() < retryAt
                 && grid.getCraftingService().getCraftingProviders().getLastModifiedOnTick() == patterns
-                && grid.getStorageService().getCachedInventory().get(missing) == 0)
+                && grid.getStorageService().getCachedInventory().get(missing) <= usedAmount)
             return this;
         return REQUEST;
     }

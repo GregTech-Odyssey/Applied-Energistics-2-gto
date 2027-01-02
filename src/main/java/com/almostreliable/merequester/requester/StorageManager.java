@@ -73,15 +73,20 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
     }
 
     public boolean stillNeeded(int slot) {
-        // Watcher notifications are batched. Recheck the published inventory before committing.
+        // Don't overwrite knownAmount here. Stock can come and go between two watcher updates without a callback.
         var request = host.getRequests().get(slot);
         var key = request.getKey();
         long available = host.getMainNodeGrid().getStorageService().getCachedInventory().get(key);
         return !host.getRequesterService().covered(key, request.getAmount() - available);
     }
 
-    public void reserve(int slot, AEKey key, long amount) {
+    public void reserve(int slot, @Nullable AEKey key, long amount) {
         var storage = get(slot);
+        if (storage.reservedKey == key && storage.reservedAmount == amount)
+            return;
+        release(slot);
+        if (key == null || amount <= 0)
+            return;
         storage.reservedKey = key;
         storage.reservedAmount = amount;
         host.getRequesterService().reserve(key, amount);
@@ -101,20 +106,13 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
         long buffered = storage.getBufferAmount();
         storage.setTotalAmount(buffered);
         // A canceled job can deliver only part of its output. Release the rest even if insertion is blocked.
-        if (storage.reservedAmount != buffered || storage.reservedKey != storage.key) {
-            release(slot);
-            if (buffered > 0)
-                reserve(slot, storage.key, buffered);
-        }
+        reserve(slot, storage.key, buffered);
         return buffered > 0;
     }
 
     public void exported(int slot, AEKey key, long inserted) {
-        var storage = get(slot);
-        release(slot);
+        reserve(slot, key, get(slot).bufferAmount);
         host.getRequesterService().exported(key, inserted);
-        if (storage.bufferAmount > 0)
-            reserve(slot, key, storage.bufferAmount);
     }
 
     void detach() {

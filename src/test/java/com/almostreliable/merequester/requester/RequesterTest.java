@@ -3,6 +3,8 @@ package com.almostreliable.merequester.requester;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 
@@ -18,6 +20,7 @@ import org.mockito.MockedStatic;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -26,6 +29,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 
 import appeng.api.config.Actionable;
+import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IGridNodeListener;
@@ -43,6 +47,7 @@ import appeng.crafting.CraftingPlan;
 import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.hooks.ticking.TickHandler;
 import appeng.me.service.helpers.NetworkCraftingProviders;
+import appeng.util.SettingsFrom;
 
 class RequesterTest {
     private final IGrid grid = mock(IGrid.class);
@@ -148,8 +153,10 @@ class RequesterTest {
         var host = new Host();
         assertSame(TickRateModulation.SLEEP, host.tick());
         clearInvocations(ticks);
+        stock.set(key, 1);
         host.getStorageManager().onStackChange(key, 1);
         verifyNoInteractions(ticks);
+        stock.remove(key);
         host.getStorageManager().onStackChange(key, 0);
         verify(ticks).alertDevice(host.node);
         host.tick();
@@ -199,6 +206,53 @@ class RequesterTest {
     }
 
     @Test
+    void partialIngredientStockOnlyRetriesOnGrowthOrTimeout() {
+        var host = new Host();
+        var ingredient = mock(AEKey.class, withSettings().useConstructor());
+        stock.set(ingredient, 3);
+        var used = new KeyCounter();
+        used.set(ingredient, 3);
+        var missing = new KeyCounter();
+        missing.set(ingredient, 13);
+        var plan = new CraftingPlan(new GenericStack(key, 1), 1, true, false,
+                used, KeyCounter.EMPTY, missing, Object2LongMaps.emptyMap());
+        host.tick();
+        assertTrue(future.complete(plan));
+        host.tick();
+        host.tick();
+        assertEquals(1, calculations);
+        stock.set(ingredient, 2);
+        TickHandler.INSTANCE.tickCounter += 599;
+        host.tick();
+        assertEquals(1, calculations);
+        stock.set(ingredient, 4);
+        host.tick();
+        assertEquals(2, calculations);
+        stock.set(ingredient, 3);
+        assertTrue(future.complete(plan));
+        host.tick();
+        TickHandler.INSTANCE.tickCounter += 600;
+        host.tick();
+        assertEquals(3, calculations);
+    }
+
+    @Test
+    void stockBeforeWatcherNotificationSparesBudgetAndCanBeConsumedAgain() {
+        var host = new Host();
+        stock.set(key, 1);
+        assertNotSame(TickRateModulation.SLEEP, host.tick());
+        assertEquals(0, calculations);
+        for (int i = 0; i < 32; i++)
+            assertTrue(host.tryStart(0));
+
+        // A net zero change between watcher updates sends no notification.
+        service.onServerStartTick();
+        stock.remove(key);
+        host.tick();
+        assertEquals(1, calculations);
+    }
+
+    @Test
     void collidingSlotsReserveThroughExportAndReleaseAfterNetZeroChange() {
         var host = new Host();
         var peer = new Host();
@@ -218,6 +272,11 @@ class RequesterTest {
         host.tick();
         peer.tick();
         assertEquals(1, calculations);
+        service.onServerStartTick();
+        stock.set(key, 1);
+        peer.tick();
+        assertEquals(1, calculations);
+        stock.remove(key);
         service.onServerStartTick();
         host.tick();
         peer.tick();
@@ -366,6 +425,47 @@ class RequesterTest {
     }
 
     @Test
+    void changedProvidersRecheckRegisteredAndTemporaryPatterns() {
+        var host = new Host();
+        var registry = new NetworkCraftingProviders();
+        when(crafting.getCraftingProviders()).thenReturn(registry);
+        var pattern = mock(IPatternDetails.class);
+        var intermediate = mock(AEKey.class, withSettings().useConstructor());
+        when(pattern.getPrimaryOutput()).thenReturn(new GenericStack(intermediate, 1));
+        var provider = mock(ICraftingProvider.class);
+        var node = mock(IGridNode.class);
+        when(node.getService(ICraftingProvider.class)).thenReturn(provider);
+        when(provider.getAvailablePatterns()).thenReturn(List.of(pattern));
+        var plan = new CraftingPlan(new GenericStack(key, 1), 1, false, false, KeyCounter.EMPTY, KeyCounter.EMPTY,
+                KeyCounter.EMPTY, Object2LongMaps.singleton(pattern, 1L));
+
+        registry.addProvider(node);
+        host.tick();
+        registry.removeProvider(node);
+        assertTrue(future.complete(plan));
+        host.tick();
+        verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
+
+        // GTO can offer a temporary pattern through the service alone.
+        when(crafting.getCraftingFor(intermediate)).thenReturn(List.of(pattern));
+        host.tick();
+        assertTrue(future.complete(plan));
+        host.tick();
+        assertTrue(host.getRequestedJobs().contains(link));
+        when(link.isCanceled()).thenReturn(true);
+        host.tick();
+
+        registry.addProvider(node);
+        when(link.isCanceled()).thenReturn(false);
+        clearInvocations(crafting);
+        host.tick();
+        assertTrue(future.complete(plan));
+        host.tick();
+        verify(crafting, never()).getCraftingFor(intermediate);
+        verify(crafting).submitJob(eq(plan), eq(host), isNull(), eq(false), any());
+    }
+
+    @Test
     void removedEmitterCannotLeaveCpuWaitingForAnUnavailableInput() {
         var host = new Host();
         var input = mock(AEKey.class, withSettings().useConstructor());
@@ -463,6 +563,90 @@ class RequesterTest {
         assertFalse(service.covered(key, 101));
         service.release(key, 100);
         assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void reloadedExportIsLockedBeforePowerAndFirstTick() {
+        var source = new Host();
+        source.getRequests().get(0).updateBatch(4);
+        source.getStorageManager().get(0).update(key, 2);
+        source.tick();
+        var tag = snapshot(source);
+        service.removeNode(source.node);
+
+        var restored = new Host();
+        service.removeNode(restored.node);
+        when(restored.getMainNode().isActive()).thenReturn(false);
+        load(restored, tag);
+        assertTrue(restored.isRequestLocked(0));
+        var request = restored.getRequests().get(0);
+        request.updateBatch(7);
+        var card = new CompoundTag();
+        card.put("requests", new CompoundTag());
+        restored.importSettings(SettingsFrom.MEMORY_CARD, card, null);
+        assertSame(key, request.getKey());
+        assertEquals(4, request.getBatch());
+        assertEquals(RequestStatus.EXPORT, request.getClientStatus());
+        assertTrue(restored.isActive());
+        service.addNode(restored.node, null);
+        assertTrue(service.covered(key, 2));
+        assertFalse(service.covered(key, 3));
+    }
+
+    @Test
+    void reloadingConnectedRequesterReplacesPlanAndBufferReservations() {
+        var host = new Host();
+        var empty = snapshot(host);
+        host.getStorageManager().get(0).update(key, 2);
+        var buffered = snapshot(host);
+        load(host, empty);
+        host.tick();
+        assertEquals(1, calculations);
+        load(host, buffered);
+        assertTrue(future.isCancelled());
+        assertEquals(RequestStatus.EXPORT, host.getRequests().get(0).getClientStatus());
+        load(host, buffered);
+        assertTrue(service.covered(key, 2));
+        assertFalse(service.covered(key, 3));
+        load(host, empty);
+        assertFalse(service.covered(key, 1));
+        assertFalse(host.isRequestLocked(0));
+    }
+
+    @Test
+    void partiallyDeliveredLinkTakesPrecedenceOverBufferOnReload() {
+        var host = new Host();
+        service.removeNode(host.node);
+        var storage = host.getStorageManager().get(0);
+        storage.update(key, 1);
+        storage.setTotalAmount(4);
+        var tag = snapshot(host);
+        var job = new CompoundTag();
+        job.putUUID("craftId", UUID.randomUUID());
+        job.putBoolean("req", true);
+        tag.getCompound("request_status").put("0", job);
+        load(host, tag);
+        service.addNode(host.node, null);
+        var running = host.getRequestedJobs().iterator().next();
+        load(host, tag);
+        assertSame(running, host.getRequestedJobs().iterator().next());
+        assertEquals(RequestStatus.LINK, host.getRequests().get(0).getClientStatus());
+        assertTrue(service.covered(key, 4));
+        assertFalse(service.covered(key, 5));
+    }
+
+    private CompoundTag snapshot(Host host) {
+        when(key.toTagGeneric()).thenReturn(new CompoundTag());
+        var tag = new CompoundTag();
+        host.saveAdditional(tag);
+        return tag;
+    }
+
+    private void load(Host host, CompoundTag tag) {
+        try (var keys = mockStatic(AEKey.class)) {
+            keys.when(() -> AEKey.fromTagGeneric(any())).thenReturn(key);
+            host.loadTag(tag);
+        }
     }
 
     @Test

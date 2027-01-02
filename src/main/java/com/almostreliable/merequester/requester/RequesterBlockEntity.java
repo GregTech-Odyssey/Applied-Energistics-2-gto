@@ -43,8 +43,10 @@ import appeng.api.orientation.BlockOrientation;
 import appeng.api.stacks.AEKey;
 import appeng.api.storage.StorageHelper;
 import appeng.blockentity.grid.AENetworkBlockEntity;
+import appeng.crafting.CraftingLink;
 import appeng.hooks.ticking.TickHandler;
 import appeng.me.helpers.MachineSource;
+import appeng.me.service.CraftingService;
 import appeng.util.SettingsFrom;
 
 public class RequesterBlockEntity extends AENetworkBlockEntity
@@ -87,10 +89,16 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
         super.loadTag(tag);
         if (tag.contains(REQUESTS_ID))
             requests.deserialize(tag.getCompound(REQUESTS_ID));
-        if (tag.contains(REQUEST_STATUS_ID))
-            deserializeStatus(tag.getCompound(REQUEST_STATUS_ID));
         if (tag.contains(STORAGE_MANAGER_ID))
             storageManager.deserialize(tag.getCompound(STORAGE_MANAGER_ID));
+        if (tag.contains(REQUEST_STATUS_ID) || tag.contains(STORAGE_MANAGER_ID)) {
+            deserializeStatus(tag.getCompound(REQUEST_STATUS_ID));
+            if (requesterService != null) {
+                restoreReservations();
+                storageManager.refresh();
+                markForUpdate();
+            }
+        }
     }
 
     @Override
@@ -183,6 +191,10 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
 
     void joinGrid(RequesterService service) {
         requesterService = service;
+        restoreReservations();
+    }
+
+    private void restoreReservations() {
         for (int i = 0; i < requestStatus.length; i++) {
             var storage = storageManager.get(i);
             var request = requests.get(i);
@@ -190,7 +202,7 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
                 // Older saves omitted the actual CRAFT_LESS output. Use the requested batch until completion.
                 long amount = storage.getTotalAmount();
                 storageManager.reserve(i, request.getKey(), amount > 0 ? amount : request.getBatch());
-            } else if (storage.getKey() != null) {
+            } else {
                 storageManager.reserve(i, storage.getKey(), storage.getBufferAmount());
             }
         }
@@ -261,10 +273,27 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
 
     private void deserializeStatus(CompoundTag tag) {
         for (var i = 0; i < requestStatus.length; i++) {
-            if (tag.contains(String.valueOf(i))) {
-                var stateTag = tag.getCompound(String.valueOf(i));
-                var link = StorageHelper.loadCraftingLink(stateTag, this);
-                requestStatus[i] = new LinkState(link);
+            var slot = String.valueOf(i);
+            var link = tag.contains(slot) ? StorageHelper.loadCraftingLink(tag.getCompound(slot), this) : null;
+            if (requestStatus[i] instanceof PlanState plan)
+                plan.cancel();
+            if (requestStatus[i] instanceof LinkState running) {
+                // Reloading NBT on a live node must keep the link that receives the CPU's callbacks.
+                if (link != null && link.getCraftingID().equals(running.link().getCraftingID())) {
+                    updateRequestStatus(i, running);
+                    continue;
+                }
+                running.link().cancel();
+            }
+            if (link != null) {
+                if (requesterService != null && link instanceof CraftingLink loaded
+                        && getMainNodeGrid().getCraftingService() instanceof CraftingService crafting)
+                    crafting.addLink(loaded);
+                updateRequestStatus(i, new LinkState(link));
+            } else {
+                // A finished job may still have output buffered while the grid is offline.
+                updateRequestStatus(i,
+                        storageManager.get(i).getBufferAmount() > 0 ? StatusState.EXPORT : StatusState.IDLE);
             }
         }
     }

@@ -28,7 +28,7 @@ public class ExportState implements StatusState {
                 Actionable.MODULATE);
 
         var remaining = storageManager.compute(inserted);
-        // 重载后一次调度可从空闲经导出回到空闲，状态未变也要保存已扣减的缓冲。
+        // 部分导出后状态可能不变，也要保存已扣减的缓冲。
         if (inserted > 0) {
             host.getStorageManager().exported(index, key, inserted);
             host.saveChanges();

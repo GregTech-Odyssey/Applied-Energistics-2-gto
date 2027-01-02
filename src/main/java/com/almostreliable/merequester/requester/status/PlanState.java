@@ -56,16 +56,20 @@ public final class PlanState implements StatusState {
                 return IDLE;
             if (plan.simulation()) {
                 var missing = plan.missingItems().getFirstKey();
-                return missing == null ? IDLE : new MissingState(missing, patterns);
+                // The simulation may already have used a partial stack of this ingredient.
+                return missing == null ? IDLE : new MissingState(missing, plan.usedItems().get(missing), patterns);
             }
             if (!storage.stillNeeded(index))
                 return IDLE;
-            if (startedOnProviderChange || crafting.getCraftingProviders().getLastModifiedOnTick() != patterns) {
+            var providers = crafting.getCraftingProviders();
+            if (startedOnProviderChange || providers.getLastModifiedOnTick() != patterns) {
                 if (!crafting.isCraftable(output.what()) && !crafting.canEmitFor(output.what()))
                     return MissingState.NO_PATTERN;
                 // A replacement pattern can leave the same output craftable but invalidate a step of the plan.
                 for (var pattern : plan.patternTimes().keySet()) {
-                    if (!crafting.getCraftingFor(pattern.getPrimaryOutput().what()).contains(pattern))
+                    // GTO also exposes temporary patterns through the service without registering a provider.
+                    if (!providers.hasPattern(pattern)
+                            && !crafting.getCraftingFor(pattern.getPrimaryOutput().what()).contains(pattern))
                         return IDLE;
                 }
                 // The CPU would otherwise keep waiting for inputs that the grid no longer emits.
