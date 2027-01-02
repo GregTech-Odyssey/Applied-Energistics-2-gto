@@ -334,7 +334,12 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
 
             if (cellInv == null) {
                 // This item is not a valid storage cell, try to move it to the output
-                moveSlot(x);
+                if (moveSlot(x)) {
+                    ret = TickRateModulation.URGENT;
+                } else if (ret == TickRateModulation.SLEEP) {
+                    // Freeing an output slot does not wake a sleeping port.
+                    ret = TickRateModulation.IDLE;
+                }
                 continue;
             }
 
@@ -489,8 +494,10 @@ public class IOPortBlockEntity extends AENetworkInvBlockEntity
     }
 
     private boolean moveSlot(int x) {
-        if (this.outputCells.addItems(this.inputCells.getStackInSlot(x)).isEmpty()) {
-            this.inputCells.setItemDirect(x, ItemStack.EMPTY);
+        var input = this.inputCells.getStackInSlot(x);
+        var remainder = this.outputCells.addItems(input);
+        if (remainder.getCount() < input.getCount()) {
+            this.inputCells.setItemDirect(x, remainder);
             return true;
         }
         return false;

@@ -101,6 +101,41 @@ class IOPortBlockEntityTest {
         }
     }
 
+    @Test
+    void partialEjectionKeepsOnlyTheRemainderAndRetriesWhenOutputFreesUp() throws ReflectiveOperationException {
+        var port = mock(IOPortBlockEntity.class);
+        var node = mock(IGridNode.class);
+        var main = mock(IManagedGridNode.class);
+        when(port.getMainNode()).thenReturn(main);
+        when(main.isActive()).thenReturn(true);
+        when(main.getGrid()).thenReturn(mock(IGrid.class));
+        when(port.getOperationsPerTick()).thenReturn(256L);
+        when(port.tickingRequest(node, 1)).thenCallRealMethod();
+        var inputs = new AppEngInternalInventory(6);
+        var outputs = new AppEngInternalInventory(6);
+        set(port, "inputCells", inputs);
+        set(port, "outputCells", outputs);
+
+        // Automation can insert stackable non-cell items into the port.
+        inputs.setItemDirect(0, new ItemStack(Items.STONE, 3));
+        outputs.setItemDirect(0, new ItemStack(Items.STONE, 63));
+        for (int i = 1; i < outputs.size(); i++) {
+            outputs.setItemDirect(i, new ItemStack(Items.DIRT, 64));
+        }
+
+        var result = port.tickingRequest(node, 1);
+        assertEquals(64, outputs.getStackInSlot(0).getCount());
+        assertEquals(2, inputs.getStackInSlot(0).getCount());
+        assertEquals(TickRateModulation.URGENT, result);
+        assertEquals(TickRateModulation.IDLE, port.tickingRequest(node, 1));
+        assertEquals(2, inputs.getStackInSlot(0).getCount());
+
+        outputs.extractItem(0, 64, false);
+        port.tickingRequest(node, 1);
+        assertTrue(inputs.isEmpty());
+        assertEquals(2, outputs.getStackInSlot(0).getCount());
+    }
+
     private static void set(IOPortBlockEntity port, String name, Object value) throws ReflectiveOperationException {
         var field = IOPortBlockEntity.class.getDeclaredField(name);
         field.setAccessible(true);

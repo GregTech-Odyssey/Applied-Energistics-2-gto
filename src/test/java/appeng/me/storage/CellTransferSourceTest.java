@@ -14,6 +14,7 @@ import net.minecraft.server.Bootstrap;
 import appeng.api.config.Actionable;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.storage.KeyTypedStorage;
 import appeng.api.storage.MEStorage;
 import appeng.api.storage.SupplierStorage;
 import appeng.me.helpers.BaseActionSource;
@@ -34,7 +35,7 @@ class CellTransferSourceTest {
         var items = mock(MEStorage.class);
         var fluids = mock(MEStorage.class);
         when(fluids.isInfinite()).thenReturn(true);
-        var mixed = new CompositeStorage(items, fluids);
+        var mixed = new ExtractableOnlyStorage(new CompositeStorage(items, fluids));
         var storage = new SupplierStorage(() -> mixed);
         assertTrue(storage.isInfinite());
         assertFalse(NetworkStorage.skipInfinite(storage, source));
@@ -50,6 +51,21 @@ class CellTransferSourceTest {
         }
         storage.extract(fluid, 8, Actionable.MODULATE, BaseActionSource.EMPTY);
         verify(fluids).extract(fluid, 8, Actionable.MODULATE, BaseActionSource.EMPTY);
+    }
+
+    @Test
+    void extractableOnlyViewStillSkipsInfiniteLeaves() {
+        var source = new CellTransferSource(() -> null);
+        var item = mock(AEItemKey.class);
+        var leaf = mock(KeyTypedStorage.class);
+        when(leaf.isInfinite()).thenReturn(true);
+        var view = new ExtractableOnlyStorage(leaf);
+        for (var mode : Actionable.values()) {
+            assertEquals(0, view.insert(item, 8, mode, source));
+            assertEquals(0, view.extract(item, 8, mode, source));
+            verify(leaf, never()).insert(item, 8, mode, source);
+            verify(leaf, never()).extract(item, 8, mode, source);
+        }
     }
 
     @Test

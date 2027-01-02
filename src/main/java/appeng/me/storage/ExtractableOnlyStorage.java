@@ -11,9 +11,9 @@ import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.stacks.KeyVisitor;
 import appeng.api.storage.KeyTypedStorage;
-import appeng.api.storage.MEStorage;
+import appeng.me.helpers.CellTransferSource;
 
-public final class ExtractableOnlyStorage implements MEStorage {
+public final class ExtractableOnlyStorage implements CellTransferSource.ForwardingStorage {
 
     private final KeyTypedStorage storage;
 
@@ -42,12 +42,12 @@ public final class ExtractableOnlyStorage implements MEStorage {
 
     @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
-        return storage.insert(what, amount, mode, source);
+        return NetworkStorage.skipInfinite(storage, source) ? 0 : storage.insert(what, amount, mode, source);
     }
 
     @Override
     public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
-        return storage.extract(what, amount, mode, source);
+        return NetworkStorage.skipInfinite(storage, source) ? 0 : storage.extract(what, amount, mode, source);
     }
 
     @Override
