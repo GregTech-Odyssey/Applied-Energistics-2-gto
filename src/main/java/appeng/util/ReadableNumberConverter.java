@@ -21,6 +21,7 @@ package appeng.util;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 
 import com.google.common.base.Preconditions;
 
@@ -37,6 +38,12 @@ public final class ReadableNumberConverter {
      * String representation of the sorted postfixes
      */
     private static final char[] ENCODED_POSTFIXES = "KMGTPE".toCharArray();
+
+    // DecimalFormat is mutable. Keep one per calling thread and refresh it when the format locale changes.
+    private static final ThreadLocal<LocalFormat> FORMAT = new ThreadLocal<>();
+
+    private record LocalFormat(Locale locale, DecimalFormat format) {
+    }
 
     private ReadableNumberConverter() {
     }
@@ -59,25 +66,20 @@ public final class ReadableNumberConverter {
         }
 
         long base = number;
-        double last = base * 1000;
+        double last;
         int exponent = -1;
-        String postFix = "";
-
-        while (numberSize > width) {
+        char postFix;
+        do {
             last = base;
             base /= DIVISION_BASE;
+            postFix = ENCODED_POSTFIXES[++exponent];
+            numberSize = Math.max(1, numberSize - 3);
+        } while (numberSize + 1 > width);
 
-            exponent++;
-
-            // adds +1 due to the postfix
-            numberSize = Long.toString(base).length() + 1;
-            postFix = String.valueOf(ENCODED_POSTFIXES[exponent]);
-        }
-
-        final String withPrecision = getFormat().format(last / DIVISION_BASE) + postFix;
-        final String withoutPrecision = base + postFix;
-
-        final String slimResult = withPrecision.length() <= width ? withPrecision : withoutPrecision;
+        var digits = getFormat(1).format(last / DIVISION_BASE);
+        if (digits.length() + 1 > width)
+            digits = Long.toString(base);
+        var slimResult = new StringBuilder(digits.length() + 1).append(digits).append(postFix).toString();
 
         // post condition
         assert slimResult.length() <= width;
@@ -114,17 +116,22 @@ public final class ReadableNumberConverter {
         }
 
         // handles low numbers more efficiently since no format is needed
-        var format = getFormat();
-        format.setMaximumFractionDigits(fractionalDigits);
-        return format.format(number);
+        return getFormat(fractionalDigits).format(number);
     }
 
-    private static DecimalFormat getFormat() {
-        var symbols = DecimalFormatSymbols.getInstance();
-        var format = new DecimalFormat(".#;0.#");
-        format.setDecimalSeparatorAlwaysShown(false);
-        format.setDecimalFormatSymbols(symbols);
-        format.setRoundingMode(RoundingMode.DOWN);
-        return format;
+    private static DecimalFormat getFormat(int fractionalDigits) {
+        var locale = Locale.getDefault(Locale.Category.FORMAT);
+        var local = FORMAT.get();
+        if (local == null || !local.locale().equals(locale)) {
+            var format = new DecimalFormat(".#;0.#", DecimalFormatSymbols.getInstance(locale));
+            format.setDecimalSeparatorAlwaysShown(false);
+            format.setRoundingMode(RoundingMode.DOWN);
+            local = new LocalFormat(locale, format);
+            FORMAT.set(local);
+        }
+        // A zero maximum also lowers the minimum set by the pattern. Restore it for the next value.
+        local.format().setMaximumFractionDigits(fractionalDigits);
+        local.format().setMinimumFractionDigits(Math.min(1, fractionalDigits));
+        return local.format();
     }
 }
