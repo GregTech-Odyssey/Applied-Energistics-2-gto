@@ -230,12 +230,13 @@ public class GenericStackInv implements GenericInternalInventory {
 
     @Override
     public final void onChange() {
+        // A listener may retain the snapshot as a filter, even after another edit in the same tick.
+        cache.invalidateCache();
         if (!suppressOnChange) {
             notifyListener();
         } else {
             onChangeSuppressed = true;
         }
-        cache.markAsDirty();
     }
 
     protected void notifyListener() {
