@@ -17,16 +17,22 @@ public class RequestState implements StatusState {
             return IDLE;
         var key = owner.getRequests().getKey(index);
 
-        var future = owner.getMainNodeGrid()
-                .getCraftingService()
-                .beginCraftingCalculation(
-                        owner.getLevel(),
-                        owner::getActionSource,
-                        key,
-                        amountToCraft,
-                        CalculationStrategy.CRAFT_LESS);
+        var crafting = owner.getMainNodeGrid().getCraftingService();
+        if (!crafting.isCraftable(key) && !crafting.canEmitFor(key))
+            return MissingState.NO_PATTERN;
+        if (!owner.tryStart(index))
+            return IDLE;
 
-        return new PlanState(future, amountToCraft);
+        var future = crafting.beginCraftingCalculation(
+                owner.getLevel(),
+                owner::getActionSource,
+                key,
+                amountToCraft,
+                CalculationStrategy.CRAFT_LESS);
+
+        owner.getStorageManager().reserve(index, key, amountToCraft);
+        return new PlanState(future, amountToCraft, crafting.getCraftingProviders().getLastModifiedOnTick(),
+                owner.getRequests().get(index).getClientStatus() == RequestStatus.MISSING);
     }
 
     @Override

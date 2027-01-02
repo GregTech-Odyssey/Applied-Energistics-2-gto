@@ -1,0 +1,417 @@
+package com.almostreliable.merequester.requester;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
+
+import com.almostreliable.merequester.platform.Platform;
+import com.almostreliable.merequester.requester.status.RequestStatus;
+import com.google.common.collect.ImmutableSet;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+
+import appeng.api.config.Actionable;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.IGridNodeListener;
+import appeng.api.networking.IManagedGridNode;
+import appeng.api.networking.IStackWatcher;
+import appeng.api.networking.crafting.*;
+import appeng.api.networking.storage.IStorageService;
+import appeng.api.networking.ticking.ITickManager;
+import appeng.api.networking.ticking.TickRateModulation;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
+import appeng.api.stacks.KeyCounter;
+import appeng.api.storage.MEStorage;
+import appeng.crafting.execution.CraftingSubmitResult;
+import appeng.hooks.ticking.TickHandler;
+import appeng.me.service.helpers.NetworkCraftingProviders;
+
+class RequesterTest {
+    private final IGrid grid = mock(IGrid.class);
+    private final ICraftingService crafting = mock(ICraftingService.class);
+    private final NetworkCraftingProviders providers = mock(NetworkCraftingProviders.class);
+    private final ITickManager ticks = mock(ITickManager.class);
+    private final MEStorage inventory = mock(MEStorage.class);
+    private final KeyCounter stock = new KeyCounter();
+    private final RequesterService service = new RequesterService();
+    private final AEKey key = mock(AEKey.class, withSettings().useConstructor());
+    private final ICraftingLink link = mock(ICraftingLink.class);
+    private final long savedTick = TickHandler.INSTANCE.tickCounter;
+    private MockedStatic<Platform> platform;
+    private int calculations;
+    private CompletableFuture<ICraftingPlan> future;
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @BeforeEach
+    void setup() {
+        platform = mockStatic(Platform.class);
+        platform.when(Platform::getRequestLimit).thenReturn(5);
+        var storage = mock(IStorageService.class);
+        when(grid.getStorageService()).thenReturn(storage);
+        when(grid.getCraftingService()).thenReturn(crafting);
+        when(grid.getTickManager()).thenReturn(ticks);
+        when(storage.getCachedInventory()).thenReturn(stock);
+        when(storage.getInventory()).thenReturn(inventory);
+        when(crafting.getCraftingProviders()).thenReturn(providers);
+        when(key.getAmountPerUnit()).thenReturn(1);
+        when(crafting.isCraftable(key)).thenReturn(true);
+        when(crafting.beginCraftingCalculation(any(), any(), any(), anyLong(), eq(CalculationStrategy.CRAFT_LESS)))
+                .thenAnswer(call -> {
+                    calculations++;
+                    return future = new CompletableFuture<>();
+                });
+        when(crafting.submitJob(any(), any(), isNull(), eq(false), any()))
+                .thenReturn(CraftingSubmitResult.successful(link));
+    }
+
+    @AfterEach
+    void restore() {
+        platform.close();
+        TickHandler.INSTANCE.tickCounter = savedTick;
+    }
+
+    private final class Host extends RequesterBlockEntity {
+        final IGridNode node = mock(IGridNode.class);
+
+        Host() {
+            super(BlockEntityType.CHEST, BlockPos.ZERO, Blocks.CHEST.defaultBlockState());
+            setLevel(mock(Level.class));
+            when(node.getOwner()).thenReturn(this);
+            when(getMainNode().getNode()).thenReturn(node);
+            when(getMainNode().isReady()).thenReturn(true);
+            when(getMainNode().isActive()).thenReturn(true);
+            when(getMainNode().getGrid()).thenReturn(grid);
+            when(node.getGrid()).thenReturn(grid);
+            when(getMainNode().ifPresent(org.mockito.ArgumentMatchers.<BiConsumer<IGrid, IGridNode>>any()))
+                    .thenCallRealMethod();
+            getStorageManager().updateWatcher(mock(IStackWatcher.class));
+            service.addNode(node, null);
+            getRequests().setStack(0, new GenericStack(key, 1));
+        }
+
+        @Override
+        protected IManagedGridNode createMainNode() {
+            return mock(IManagedGridNode.class, RETURNS_SELF);
+        }
+
+        @Override
+        public void saveChanges() {
+        }
+
+        @Override
+        public void setChanged() {
+        }
+
+        @Override
+        public void markForUpdate() {
+        }
+
+        TickRateModulation tick() {
+            return tickingRequest(node, 100);
+        }
+    }
+
+    private void finish(long amount, AEKey missing) {
+        var plan = mock(ICraftingPlan.class);
+        when(plan.finalOutput()).thenReturn(new GenericStack(key, amount));
+        if (missing != null) {
+            var ingredients = new KeyCounter();
+            ingredients.set(missing, 1);
+            when(plan.missingItems()).thenReturn(ingredients);
+            when(plan.simulation()).thenReturn(true);
+        }
+        assertTrue(future.complete(plan));
+    }
+
+    @Test
+    void sleepAndThresholdWake() {
+        stock.set(key, 2);
+        var host = new Host();
+        assertSame(TickRateModulation.SLEEP, host.tick());
+        clearInvocations(ticks);
+        host.getStorageManager().onStackChange(key, 1);
+        verifyNoInteractions(ticks);
+        host.getStorageManager().onStackChange(key, 0);
+        verify(ticks).alertDevice(host.node);
+        host.tick();
+        assertEquals(1, calculations);
+    }
+
+    @Test
+    void absentPatternRetriesCheaplyAndEmitterCanSupplyIt() {
+        when(crafting.isCraftable(key)).thenReturn(false);
+        var host = new Host();
+        host.tick();
+        long revision = host.getRequests().revision();
+        for (int i = 0; i < 5; i++)
+            host.tick();
+        assertEquals(0, calculations);
+        assertEquals(revision, host.getRequests().revision());
+        assertEquals(RequestStatus.MISSING, host.getRequests().get(0).getClientStatus());
+        when(crafting.canEmitFor(key)).thenReturn(true);
+        host.tick();
+        assertEquals(1, calculations);
+    }
+
+    @Test
+    void missingMaterialRecoveryAndAlternativePathFallback() {
+        var host = new Host();
+        var ingredient = mock(AEKey.class, withSettings().useConstructor());
+        host.tick();
+        finish(1, ingredient);
+        host.tick();
+        host.tick();
+        assertEquals(1, calculations);
+        verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
+        stock.set(ingredient, 1);
+        host.tick();
+        assertEquals(2, calculations);
+        stock.remove(ingredient);
+        finish(1, ingredient);
+        host.tick();
+        when(providers.getLastModifiedOnTick()).thenReturn(3L);
+        host.tick();
+        assertEquals(3, calculations);
+        finish(1, ingredient);
+        host.tick();
+        TickHandler.INSTANCE.tickCounter += 600;
+        host.tick();
+        assertEquals(4, calculations);
+    }
+
+    @Test
+    void collidingSlotsReserveThroughExportAndReleaseAfterNetZeroChange() {
+        var host = new Host();
+        var peer = new Host();
+        host.tick();
+        peer.tick();
+        assertEquals(1, calculations);
+        finish(1, null);
+        host.tick();
+        peer.tick();
+        assertEquals(1, calculations);
+        host.insertCraftedItems(link, key, 1, Actionable.MODULATE);
+        when(link.isDone()).thenReturn(true);
+        when(inventory.insert(eq(key), eq(1L), eq(Actionable.MODULATE), any())).thenReturn(1L);
+        clearInvocations(ticks);
+        host.jobStateChange(link);
+        verify(ticks).alertDevice(host.node);
+        host.tick();
+        peer.tick();
+        assertEquals(1, calculations);
+        service.onServerStartTick();
+        host.tick();
+        peer.tick();
+        assertEquals(2, calculations);
+    }
+
+    @Test
+    void partialCraftAndCanceledLinkRetainOnlyBufferedItems() {
+        var host = new Host();
+        host.getRequests().get(0).updateAmount(10);
+        host.getRequests().get(0).updateBatch(10);
+        host.tick();
+        finish(4, null);
+        host.tick();
+        assertTrue(service.covered(key, 4));
+        assertFalse(service.covered(key, 5));
+        host.insertCraftedItems(link, key, 2, Actionable.MODULATE);
+        when(link.isCanceled()).thenReturn(true);
+        // Even when the ME storage cannot accept any items, the canceled remainder must be released.
+        host.tick();
+        assertTrue(service.covered(key, 2));
+        assertFalse(service.covered(key, 3));
+        assertEquals(2, host.getStorageManager().get(0).getBufferAmount());
+        when(inventory.insert(eq(key), anyLong(), eq(Actionable.MODULATE), any())).thenReturn(1L);
+        host.tick();
+        service.onServerStartTick();
+        assertTrue(service.covered(key, 1));
+        assertFalse(service.covered(key, 2));
+        assertEquals(1, host.getStorageManager().get(0).getBufferAmount());
+        host.tick();
+        assertEquals(0, host.getStorageManager().get(0).getBufferAmount());
+        assertEquals(2, calculations);
+    }
+
+    @Test
+    void liveStockAndChangedSettingsInvalidateUnsubmittedWork() {
+        var host = new Host();
+        host.tick();
+        host.getRequests().get(0).updateBatch(5);
+        assertTrue(future.isCancelled());
+        assertFalse(service.covered(key, 1));
+        host.tick();
+        finish(5, null);
+        stock.set(key, 1);
+        host.tick();
+        verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
+        assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void powerLossAndMigrationCancelPlansButTransferRunningLinks() {
+        var host = new Host();
+        host.tick();
+        when(host.getMainNode().isActive()).thenReturn(false);
+        host.onMainNodeStateChanged(IGridNodeListener.State.POWER);
+        assertTrue(future.isCancelled());
+        assertFalse(service.covered(key, 1));
+        when(host.getMainNode().isActive()).thenReturn(true);
+        clearInvocations(ticks);
+        host.onMainNodeStateChanged(IGridNodeListener.State.POWER);
+        verify(ticks).alertDevice(host.node);
+        host.tick();
+        service.removeNode(host.node);
+        assertTrue(future.isCancelled());
+        var other = new RequesterService();
+        other.addNode(host.node, null);
+        host.tick();
+        finish(1, null);
+        host.tick();
+        assertTrue(other.covered(key, 1));
+        other.removeNode(host.node);
+        assertFalse(other.covered(key, 1));
+        service.addNode(host.node, null);
+        assertTrue(service.covered(key, 1));
+        assertTrue(host.getRequestedJobs().contains(link));
+        when(link.isCanceled()).thenReturn(true);
+        host.tick();
+        assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void failedAndCanceledPlansDoNotLeakClaims() {
+        var host = new Host();
+        host.tick();
+        future.cancel(false);
+        host.tick();
+        assertFalse(service.covered(key, 1));
+        host.tick();
+        future.completeExceptionally(new IllegalStateException("test failure"));
+        host.tick();
+        assertFalse(service.covered(key, 1));
+        host.tick();
+        assertEquals(3, calculations);
+    }
+
+    @Test
+    void busyCheckIsSharedAndRecoversOnNextProbe() {
+        var cpu = mock(ICraftingCPU.class);
+        when(cpu.isBusy()).thenReturn(true);
+        when(crafting.getCpus()).thenReturn(ImmutableSet.of(cpu));
+        when(crafting.submitJob(any(), any(), isNull(), eq(false), any()))
+                .thenReturn(CraftingSubmitResult.noSuitableCpu(new UnsuitableCpus(0, 1, 0, 0)));
+        var host = new Host();
+        host.tick();
+        finish(1, null);
+        host.tick();
+        host.tick();
+        assertTrue(service.noFreeCpu(crafting));
+        verify(crafting).getCpus();
+        assertEquals(1, calculations);
+        service.onServerStartTick();
+        when(cpu.isBusy()).thenReturn(false);
+        host.tick();
+        assertEquals(2, calculations);
+    }
+
+    @Test
+    void reStockAndPatternRemovalCannotSubmitStalePlan() {
+        var host = new Host();
+        host.tick();
+        host.getStorageManager().onStackChange(key, 1);
+        host.tick();
+        assertTrue(future.isCancelled());
+        host.getStorageManager().onStackChange(key, 0);
+        host.tick();
+        finish(1, null);
+        when(providers.getLastModifiedOnTick()).thenReturn(4L);
+        when(crafting.isCraftable(key)).thenReturn(false);
+        host.tick();
+        verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
+        assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void deferredSlotGetsNextTurnEvenWhenOtherDevicesExhaustTheBudget() {
+        var first = new Host();
+        var second = new Host();
+        var removed = new Host();
+        for (int i = 0; i < 32; i++)
+            assertTrue(first.tryStart(0));
+        assertFalse(second.tryStart(1));
+        assertFalse(removed.tryStart(2));
+        service.removeNode(removed.node);
+        clearInvocations(ticks);
+        service.onServerStartTick();
+        verify(ticks).alertDevice(second.node);
+        verify(ticks, never()).alertDevice(removed.node);
+        for (int i = 0; i < 31; i++)
+            assertTrue(first.tryStart(0));
+        assertFalse(first.tryStart(0));
+        second.getRequests().setStack(1, new GenericStack(key, 1));
+        second.tick();
+        assertEquals(1, calculations);
+        finish(1, null);
+        second.tick();
+        assertEquals(RequestStatus.LINK, second.getRequests().get(1).getClientStatus());
+        assertEquals(RequestStatus.IDLE, second.getRequests().get(0).getClientStatus());
+    }
+
+    @Test
+    void reservationsAboveLongMaxReleaseExactlyAndStayGridLocal() {
+        var other = new RequesterService();
+        service.reserve(key, Long.MAX_VALUE);
+        service.reserve(key, 100);
+        assertTrue(service.covered(key, Long.MAX_VALUE));
+        assertFalse(other.covered(key, 1));
+        service.release(key, Long.MAX_VALUE);
+        assertTrue(service.covered(key, 100));
+        assertFalse(service.covered(key, 101));
+        service.release(key, 100);
+        assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void legacySaveWithoutActualBatchAndNewSaveWithPartialCraft() {
+        var host = new Host();
+        host.getRequests().get(0).updateBatch(8);
+        host.tick();
+        finish(3, null);
+        host.tick();
+        var snapshot = host.getStorageManager().serialize();
+        service.removeNode(host.node);
+        host.getStorageManager().deserialize(snapshot);
+        service.addNode(host.node, null);
+        assertTrue(service.covered(key, 3));
+        assertFalse(service.covered(key, 4));
+        service.removeNode(host.node);
+        snapshot.getCompound("0").remove("total_amount");
+        host.getStorageManager().deserialize(snapshot);
+        service.addNode(host.node, null);
+        assertTrue(service.covered(key, 8));
+        when(link.isCanceled()).thenReturn(true);
+        host.tick();
+        assertFalse(service.covered(key, 1));
+    }
+}

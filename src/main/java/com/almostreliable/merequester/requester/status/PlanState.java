@@ -1,6 +1,6 @@
 package com.almostreliable.merequester.requester.status;
 
-import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -9,45 +9,79 @@ import com.almostreliable.merequester.requester.RequesterBlockEntity;
 
 import appeng.api.networking.crafting.CraftingSubmitErrorCode;
 import appeng.api.networking.crafting.ICraftingPlan;
+import appeng.api.networking.crafting.UnsuitableCpus;
 import appeng.api.networking.ticking.TickRateModulation;
 
 public final class PlanState implements StatusState {
 
     private final long batch;
+    private final long patterns;
+    private final boolean retryMissing;
     private final Future<? extends ICraftingPlan> future;
 
-    PlanState(Future<? extends ICraftingPlan> future, long batch) {
+    PlanState(Future<? extends ICraftingPlan> future, long batch, long patterns, boolean retryMissing) {
+        this.retryMissing = retryMissing;
+        this.patterns = patterns;
         this.batch = batch;
         this.future = future;
     }
 
+    public void cancel() {
+        future.cancel(false);
+    }
+
     @Override
     public StatusState handle(RequesterBlockEntity host, int index) {
-        if (!future.isDone())
-            return this;
+        var storage = host.getStorageManager();
+        if (!future.isDone()) {
+            if (storage.get(index).getKnownAmount() < host.getRequests().getAmount(index))
+                return this;
+            cancel();
+            storage.release(index);
+            return IDLE;
+        }
+        storage.release(index);
         if (future.isCancelled())
             return IDLE;
 
         try {
             var plan = future.get();
-            // 计算期间允许修改请求，提交前确认原目标仍需补货。
-            if (host.getStorageManager().computeAmountToCraft(index) != batch ||
-                    !plan.finalOutput().what().equals(host.getRequests().getKey(index)))
+            var output = plan.finalOutput();
+            var crafting = host.getMainNodeGrid().getCraftingService();
+            if (output.what() != host.getRequests().getKey(index) || storage.computeAmountToCraft(index) != batch)
                 return IDLE;
-            var submitResult = host.getMainNodeGrid()
-                    .getCraftingService()
-                    .submitJob(plan, host, null, false, host.getActionSource());
-
-            if (!submitResult.successful() || submitResult.link() == null) {
-                if (submitResult.errorCode() == CraftingSubmitErrorCode.INCOMPLETE_PLAN &&
-                        !plan.missingItems().isEmpty()) {
-                    return new MissingState();
+            if (plan.simulation()) {
+                var missing = plan.missingItems().getFirstKey();
+                return missing == null ? IDLE : new MissingState(missing, patterns);
+            }
+            if (!storage.stillNeeded(index))
+                return IDLE;
+            if (crafting.getCraftingProviders().getLastModifiedOnTick() != patterns) {
+                if (!crafting.isCraftable(output.what()) && !crafting.canEmitFor(output.what()))
+                    return MissingState.NO_PATTERN;
+                // A replacement pattern can leave the same output craftable but invalidate a step of the plan.
+                for (var pattern : plan.patternTimes().keySet()) {
+                    if (!crafting.getCraftingFor(pattern.getPrimaryOutput().what()).contains(pattern))
+                        return IDLE;
                 }
+            }
+
+            var result = crafting.submitJob(plan, host, null, false, host.getActionSource());
+            if (!result.successful() || result.link() == null) {
+                if (result.errorCode() == CraftingSubmitErrorCode.NO_CPU_FOUND
+                        || result.errorCode() == CraftingSubmitErrorCode.CPU_BUSY
+                        || result.errorCode() == CraftingSubmitErrorCode.NO_SUITABLE_CPU_FOUND
+                                && result.errorDetail() instanceof UnsuitableCpus cpus && cpus.busy() > 0
+                                && cpus.offline() == 0 && cpus.tooSmall() == 0 && cpus.excluded() == 0)
+                    return new BusyState();
                 return IDLE;
             }
 
-            host.getStorageManager().get(index).setTotalAmount(plan.finalOutput().amount());
-            return new LinkState(Objects.requireNonNull(submitResult.link()));
+            storage.get(index).setTotalAmount(output.amount());
+            storage.reserve(index, output.what(), output.amount());
+            return new LinkState(result.link());
+        } catch (CancellationException e) {
+            return IDLE;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return IDLE;
@@ -60,7 +94,7 @@ public final class PlanState implements StatusState {
 
     @Override
     public RequestStatus type() {
-        return RequestStatus.PLAN;
+        return retryMissing ? RequestStatus.MISSING : RequestStatus.PLAN;
     }
 
     @Override

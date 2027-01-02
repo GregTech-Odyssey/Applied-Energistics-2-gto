@@ -10,6 +10,7 @@ import com.almostreliable.merequester.Utils;
 import com.almostreliable.merequester.platform.Platform;
 import com.almostreliable.merequester.requester.abstraction.RequestHost;
 import com.almostreliable.merequester.requester.status.LinkState;
+import com.almostreliable.merequester.requester.status.PlanState;
 import com.almostreliable.merequester.requester.status.RequestStatus;
 import com.almostreliable.merequester.requester.status.StatusState;
 import com.google.common.collect.ImmutableSet;
@@ -30,6 +31,7 @@ import appeng.api.config.Actionable;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.IGridNodeListener;
 import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.networking.crafting.ICraftingRequester;
 import appeng.api.networking.security.IActionSource;
@@ -41,6 +43,7 @@ import appeng.api.orientation.BlockOrientation;
 import appeng.api.stacks.AEKey;
 import appeng.api.storage.StorageHelper;
 import appeng.blockentity.grid.AENetworkBlockEntity;
+import appeng.hooks.ticking.TickHandler;
 import appeng.me.helpers.MachineSource;
 import appeng.util.SettingsFrom;
 
@@ -57,6 +60,9 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
     private final StorageManager storageManager;
     private final IActionSource actionSource;
 
+    private RequesterService requesterService;
+    private long grantedTick = -1;
+    private int deferredSlot = -1;
     private TickRateModulation currentTickRate = TickRateModulation.IDLE;
 
     public RequesterBlockEntity(BlockEntityType<?> blockEntityType, BlockPos pos, BlockState blockState) {
@@ -105,12 +111,16 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
             // 旧卡也保存了显示状态，目标槽的锁定与进度只取决于本机任务。
             var status = requestStatus[i].type().translateToClient();
             var request = requests.get(i);
-            if (!status.locksRequest())
+            if (!status.locksRequest()) {
+                resetCalculation(i);
+                status = RequestStatus.IDLE;
                 request.readSettings(settings.getCompound(String.valueOf(i)));
+            }
             if (request.getClientStatus() != status)
                 request.setClientStatus(status);
         }
         storageManager.refresh();
+        markForUpdate();
         saveChanges();
     }
 
@@ -145,8 +155,77 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
     @Override
     public void requestChanged(int index) {
         storageManager.clear(index);
+        settingsChanged(index);
+    }
+
+    void settingsChanged(int index) {
+        resetCalculation(index);
         wake();
         saveChanges();
+    }
+
+    private void resetCalculation(int slot) {
+        if (requestStatus[slot] instanceof PlanState plan) {
+            plan.cancel();
+            storageManager.release(slot);
+        }
+        if (!requestStatus[slot].type().locksRequest())
+            requestStatus[slot] = StatusState.IDLE;
+    }
+
+    public RequesterService getRequesterService() {
+        return requesterService;
+    }
+
+    void joinGrid(RequesterService service) {
+        requesterService = service;
+        for (int i = 0; i < requestStatus.length; i++) {
+            var storage = storageManager.get(i);
+            var request = requests.get(i);
+            if (requestStatus[i] instanceof LinkState && request.getKey() != null) {
+                // Older saves omitted the actual CRAFT_LESS output. Use the requested batch until completion.
+                long amount = storage.getTotalAmount();
+                storageManager.reserve(i, request.getKey(), amount > 0 ? amount : request.getBatch());
+            } else if (storage.getKey() != null) {
+                storageManager.reserve(i, storage.getKey(), storage.getBufferAmount());
+            }
+        }
+    }
+
+    void leaveGrid() {
+        for (int i = 0; i < requestStatus.length; i++)
+            resetCalculation(i);
+        storageManager.detach();
+        requesterService = null;
+        grantedTick = -1;
+        deferredSlot = -1;
+    }
+
+    @Override
+    public void onMainNodeStateChanged(IGridNodeListener.State reason) {
+        if (getMainNode().isActive()) {
+            wake();
+        } else {
+            for (int i = 0; i < requestStatus.length; i++)
+                resetCalculation(i);
+        }
+    }
+
+    void grantStart() {
+        grantedTick = TickHandler.INSTANCE.getCurrentTick();
+        wake();
+    }
+
+    public boolean tryStart(int slot) {
+        if (grantedTick == TickHandler.INSTANCE.getCurrentTick()) {
+            grantedTick = -1;
+            return true;
+        }
+        if (requesterService.tryStart(this))
+            return true;
+        if (deferredSlot < 0)
+            deferredSlot = slot;
+        return false;
     }
 
     void wake() {
@@ -201,39 +280,51 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
 
     private boolean handleRequests() {
         var changed = false;
+        boolean displayChanged = false;
 
         var tickRateModulation = TickRateModulation.SLEEP;
-        for (var i = 0; i < requestStatus.length; i++) {
+        // Resume at the first deferred slot so a full machine cannot starve its later slots.
+        int first = Math.max(0, deferredSlot);
+        deferredSlot = -1;
+        for (int j = 0; j < requestStatus.length; j++) {
+            int i = first + j;
+            if (i >= requestStatus.length)
+                i -= requestStatus.length;
             storageManager.reconcileExport(i);
             var initial = requestStatus[i];
             var state = initial;
             var result = state.handle(this, i);
             // 仅在库存监听或配置变更能唤醒时休眠。失败、缺料、待导出和在途任务仍需重试。
             if (initial == StatusState.IDLE && result == initial) {
-                updateRequestStatus(i, result);
+                displayChanged |= updateRequestStatus(i, result);
                 continue;
             }
-            while (result != StatusState.IDLE && !Objects.equals(state, result)) {
-                updateRequestStatus(i, result);
+            while (result != StatusState.IDLE && result != state
+                    && (result == StatusState.REQUEST || result == StatusState.EXPORT
+                            || result instanceof PlanState || result instanceof LinkState)) {
+                requestStatus[i] = result;
                 state = result;
                 result = state.handle(this, i);
             }
-            updateRequestStatus(i, result);
-            changed |= !Objects.equals(initial, result);
+            displayChanged |= updateRequestStatus(i, result);
+            changed |= initial != result && (initial instanceof LinkState || result instanceof LinkState);
             var rate = result.getTickRateModulation();
             if (rate.ordinal() > tickRateModulation.ordinal())
                 tickRateModulation = rate;
         }
+        if (displayChanged)
+            markForUpdate();
         currentTickRate = tickRateModulation;
-        return changed;
+        return changed || displayChanged;
     }
 
-    private void updateRequestStatus(int slot, StatusState state) {
+    private boolean updateRequestStatus(int slot, StatusState state) {
         requestStatus[slot] = state;
-        if (state.type().translateToClient() != requests.get(slot).getClientStatus()) {
-            requests.get(slot).setClientStatus(state.type().translateToClient());
-            markForUpdate();
-        }
+        var status = state.type().translateToClient();
+        if (status == requests.get(slot).getClientStatus())
+            return false;
+        requests.get(slot).setClientStatus(status);
+        return true;
     }
 
     private EnumSet<Direction> getExposedSides() {
@@ -291,7 +382,8 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
 
     @Override
     public void jobStateChange(ICraftingLink link) {
-        // tracked by request status
+        // Link completion and cancellation are reported by CraftingLinkNexus. Polling remains a fallback.
+        wake();
     }
 
     public long getSortValue() {

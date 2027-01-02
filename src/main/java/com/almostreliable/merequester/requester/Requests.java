@@ -267,8 +267,7 @@ public class Requests implements GenericInternalInventory, InternalInventory, Ta
         private void settingsChanged() {
             lastChange = ++revision;
             if (host instanceof RequesterBlockEntity requester) {
-                requester.wake();
-                requester.saveChanges();
+                requester.settingsChanged(index);
             }
         }
 

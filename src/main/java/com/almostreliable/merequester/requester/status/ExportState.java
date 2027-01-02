@@ -18,18 +18,21 @@ public class ExportState implements StatusState {
             return IDLE;
         }
 
+        var key = storageManager.getKey();
         var inserted = StorageHelper.poweredInsert(
                 host.getMainNodeGrid().getEnergyService(),
                 host.getMainNodeGrid().getStorageService().getInventory(),
-                storageManager.getKey(),
+                key,
                 storageManager.getBufferAmount(),
                 host.getActionSource(),
                 Actionable.MODULATE);
 
         var remaining = storageManager.compute(inserted);
         // 重载后一次调度可从空闲经导出回到空闲，状态未变也要保存已扣减的缓冲。
-        if (inserted > 0)
+        if (inserted > 0) {
+            host.getStorageManager().exported(index, key, inserted);
             host.saveChanges();
+        }
         if (remaining)
             return this;
         return inserted > 0 ? REQUEST : IDLE;
