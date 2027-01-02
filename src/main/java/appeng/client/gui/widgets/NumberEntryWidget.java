@@ -263,7 +263,7 @@ public class NumberEntryWidget implements ICompositeWidget {
         var value = getLongValue();
         if (value.isPresent()) {
             var longValue = value.getAsLong();
-            if (longValue > Integer.MAX_VALUE) {
+            if (longValue < Integer.MIN_VALUE || longValue > Integer.MAX_VALUE) {
                 return OptionalInt.empty();
             }
             return OptionalInt.of((int) longValue);
@@ -287,12 +287,11 @@ public class NumberEntryWidget implements ICompositeWidget {
         }
 
         var externalValue = convertToExternalValue(internalValue.get());
-        if (externalValue < minValue) {
-            return OptionalLong.empty();
-        } else if (externalValue > maxValue) {
+        if (externalValue.compareTo(BigDecimal.valueOf(minValue)) < 0
+                || externalValue.compareTo(BigDecimal.valueOf(maxValue)) > 0) {
             return OptionalLong.empty();
         }
-        return OptionalLong.of(externalValue);
+        return OptionalLong.of(externalValue.longValueExact());
     }
 
     public void setLongValue(long value) {
@@ -352,6 +351,9 @@ public class NumberEntryWidget implements ICompositeWidget {
     private boolean isNumber() {
         var position = new ParsePosition(0);
         var textValue = textField.getValue().trim();
+        if (textValue.indexOf('E') >= 0 || textValue.indexOf('e') >= 0) {
+            return false;
+        }
         decimalFormat.parse(textValue, position);
         return position.getErrorIndex() == -1 && position.getIndex() == textValue.length();
     }
@@ -374,10 +376,10 @@ public class NumberEntryWidget implements ICompositeWidget {
                 validationErrors.add(GuiText.NumberNonInteger.text());
             } else {
                 var value = convertToExternalValue(possibleValue.get());
-                if (value < minValue) {
+                if (value.compareTo(BigDecimal.valueOf(minValue)) < 0) {
                     var formatted = decimalFormat.format(convertToInternalValue(minValue));
                     validationErrors.add(GuiText.NumberLessThanMinValue.text(formatted));
-                } else if (value > maxValue) {
+                } else if (value.compareTo(BigDecimal.valueOf(maxValue)) > 0) {
                     var formatted = decimalFormat.format(convertToInternalValue(maxValue));
                     validationErrors.add(GuiText.NumberGreaterThanMaxValue.text(formatted));
                 } else if (!isNumber()) { // is a mathematical expression
@@ -426,11 +428,10 @@ public class NumberEntryWidget implements ICompositeWidget {
         validate();
     }
 
-    private long convertToExternalValue(BigDecimal internalValue) {
+    private BigDecimal convertToExternalValue(BigDecimal internalValue) {
         var multiplicand = BigDecimal.valueOf(type.amountPerUnit());
-        var value = internalValue.multiply(multiplicand, MathContext.DECIMAL128);
-        value = value.setScale(0, RoundingMode.UP);
-        return value.longValue();
+        var value = internalValue.multiply(multiplicand);
+        return value.scale() > 0 ? value.setScale(0, RoundingMode.UP) : value;
     }
 
     private BigDecimal convertToInternalValue(long externalValue) {

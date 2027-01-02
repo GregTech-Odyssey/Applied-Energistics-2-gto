@@ -27,6 +27,8 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
+import appeng.api.config.IKeyTypeSelectionHost;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.config.Settings;
 import appeng.api.config.SortDir;
 import appeng.api.config.SortOrder;
@@ -58,10 +60,11 @@ import appeng.util.inv.InternalInventoryHost;
  * @since rv3
  */
 public abstract class AbstractTerminalPart extends AbstractDisplayPart
-        implements ITerminalHost, IViewCellStorage, InternalInventoryHost {
+        implements ITerminalHost, IViewCellStorage, InternalInventoryHost, IKeyTypeSelectionHost {
 
     private final IConfigManager cm = new ConfigManager(this::saveChanges);
     private final AppEngInternalInventory viewCell = new AppEngInternalInventory(this, 5);
+    private KeyTypeSelection keyTypeSelection = KeyTypeSelection.ALL;
 
     public AbstractTerminalPart(IPartItem<?> partItem) {
         super(partItem, true);
@@ -99,9 +102,23 @@ public abstract class AbstractTerminalPart extends AbstractDisplayPart
     }
 
     @Override
+    public KeyTypeSelection getKeyTypeSelection() {
+        return keyTypeSelection;
+    }
+
+    @Override
+    public void setKeyTypeSelection(KeyTypeSelection selection) {
+        if (!this.keyTypeSelection.equals(selection)) {
+            this.keyTypeSelection = selection;
+            this.cm.putSetting(Settings.TYPE_FILTER, selection.toTypeFilter());
+        }
+    }
+
+    @Override
     public void readFromNBT(CompoundTag data) {
         super.readFromNBT(data);
         this.cm.readFromNBT(data);
+        this.keyTypeSelection = KeyTypeSelection.readFromNBT(data);
         this.viewCell.readFromNBT(data, "viewCell");
     }
 
@@ -109,6 +126,7 @@ public abstract class AbstractTerminalPart extends AbstractDisplayPart
     public void writeToNBT(CompoundTag data) {
         super.writeToNBT(data);
         this.cm.writeToNBT(data);
+        this.keyTypeSelection.writeToNBT(data);
         this.viewCell.writeToNBT(data, "viewCell");
     }
 

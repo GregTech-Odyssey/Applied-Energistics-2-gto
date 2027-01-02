@@ -56,12 +56,7 @@ public class MagnetHost {
     }
 
     private IPartitionList createFilter(ConfigInventory config) {
-        IPartitionList.Builder builder = IPartitionList.builder();
-        builder.fuzzyMode(FuzzyMode.IGNORE_ALL);
-        for (int x = 0; x < config.size(); x++) {
-            builder.add(config.getKey(x));
-        }
-        return builder.build();
+        return config.createPartitionList(config.size(), FuzzyMode.IGNORE_ALL);
     }
 
     private void updatePickupFilter() {

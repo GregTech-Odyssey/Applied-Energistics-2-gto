@@ -62,6 +62,7 @@ import appeng.api.stacks.AEKeyTypesInternal;
 import appeng.core.definitions.AEItems;
 import appeng.core.sync.BasePacket;
 import appeng.core.sync.network.NetworkHandler;
+import appeng.facade.FacadePart;
 import appeng.hooks.SkyStoneBreakSpeed;
 import appeng.hooks.WrenchHook;
 import appeng.hooks.ticking.TickHandler;
@@ -171,6 +172,7 @@ public abstract class AppEngBase implements AppEng {
         MinecraftForge.EVENT_BUS.addListener(this::registerCommands);
 
         MinecraftForge.EVENT_BUS.addListener(WrenchHook::onPlayerUseBlockEvent);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, FacadePart::onLeftClickBlock);
         MinecraftForge.EVENT_BUS.addListener(SkyStoneBreakSpeed::handleBreakFaster);
         MinecraftForge.EVENT_BUS.addGenericListener(BlockEntity.class, InitCapabilities::registerGenericInvWrapper);
 

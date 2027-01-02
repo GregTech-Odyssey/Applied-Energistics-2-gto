@@ -268,6 +268,10 @@ public class PatternEncodingTermMenu extends MEStorageMenu implements IMenuCraft
             return;
         }
 
+        if (mode == EncodingMode.PROCESSING
+                && (encodedInputsInv.hasUnresolvedStacks() || encodedOutputsInv.hasUnresolvedStacks())) {
+            return;
+        }
         ItemStack encodedPattern = encodePattern();
         if (encodedPattern != null) {
             var encodeOutput = this.encodedPatternSlot.getItem();
@@ -699,7 +703,7 @@ public class PatternEncodingTermMenu extends MEStorageMenu implements IMenuCraft
         if (isClientSide()) {
             sendClientAction(ACTION_CYCLE_PROCESSING_OUTPUT);
         } else {
-            if (mode != EncodingMode.PROCESSING) {
+            if (mode != EncodingMode.PROCESSING || encodedOutputsInv.hasUnresolvedStacks()) {
                 return;
             }
 

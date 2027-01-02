@@ -121,7 +121,7 @@ public class ItemPickupStrategy implements PickupStrategy {
 
     private void completePickup(IEnergySource energySource, PickupSink sink, List<ItemStack> items, float requiredPower,
             BlockState blockState) {
-        if (!this.breakBlockAndStoreExtraItems(sink, level, pos)) {
+        if (!level.destroyBlock(pos, false)) {
             // We failed to actually replace the block with air, or it already was the case
             return;
         }
@@ -134,6 +134,11 @@ public class ItemPickupStrategy implements PickupStrategy {
                 item.shrink(inserted);
                 Platform.spawnDrops(level, pos, Collections.singletonList(item));
             }
+        }
+
+        // Extra drops (e.g. cable buses) must not consume space reserved for the loot table.
+        for (var entity : level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(0.2))) {
+            storeEntityItem(sink, entity);
         }
 
         energySource.extractAEPower(requiredPower, Actionable.MODULATE, PowerMultiplier.CONFIG);
@@ -276,42 +281,28 @@ public class ItemPickupStrategy implements PickupStrategy {
     }
 
     /**
-     * Checks if the network can store the possible drops.
+     * Checks if the network can store all of the possible drops.
      * <p>
-     * It also sets isAccepting to false, if the item can not be stored.
+     * It also sets isAccepting to false, if the drops cannot be fully stored.
      *
-     * @param itemStacks an array of {@link ItemStack} to test
-     * @return true, if the network can store at least a single item of all drops or no drops are reported
+     * @param itemStacks list of {@link ItemStack} drops to test
+     * @return true, if the network can store the full amount of every drop or no drops are reported
      */
     private boolean canStoreItemStacks(PickupSink sink, List<ItemStack> itemStacks) {
-        var canStore = itemStacks.isEmpty();
-
-        for (var itemStack : itemStacks) {
-            var itemToTest = AEItemKey.of(itemStack);
-            var inserted = sink.insert(itemToTest, itemStack.getCount(), Actionable.SIMULATE);
-            if (inserted > 0) {
-                canStore = true;
-            }
+        boolean canStore;
+        int size = itemStacks.size();
+        if (size == 0) {
+            canStore = true;
+        } else if (size == 1) {
+            var stack = itemStacks.get(0);
+            var key = AEItemKey.of(stack);
+            canStore = key != null && sink.insert(key, stack.getCount(), Actionable.SIMULATE) >= stack.getCount();
+        } else {
+            canStore = sink.canInsertAll(itemStacks);
         }
 
         this.isAccepting = canStore;
         return canStore;
-    }
-
-    private boolean breakBlockAndStoreExtraItems(PickupSink sink, ServerLevel level, BlockPos pos) {
-        // Kill the block, but signal no drops
-        if (!level.destroyBlock(pos, false)) {
-            // The block was no longer there
-            return false;
-        }
-
-        // This handles items that do not spawn via loot-tables but rather normal block breaking i.e. our cable-buses do
-        // this (bad practice, really)
-        var box = new AABB(pos).inflate(0.2);
-        for (var itemEntity : level.getEntitiesOfClass(ItemEntity.class, box)) {
-            this.storeEntityItem(sink, itemEntity);
-        }
-        return true;
     }
 
     /**

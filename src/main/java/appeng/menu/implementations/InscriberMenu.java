@@ -23,8 +23,10 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
+import appeng.api.config.InscriberInputCapacity;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
+import appeng.api.inventories.InternalInventory;
 import appeng.api.util.IConfigManager;
 import appeng.blockentity.misc.InscriberBlockEntity;
 import appeng.blockentity.misc.InscriberRecipes;
@@ -64,25 +66,55 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
     public YesNo autoExport = YesNo.NO;
     @GuiSync(9)
     public YesNo bufferSize = YesNo.YES;
+    @GuiSync(10)
+    public InscriberInputCapacity inputCapacity = InscriberInputCapacity.MAX;
+
+    private static final class InputSlot extends AppEngSlot {
+        private InputSlot(InternalInventory inventory, int slot) {
+            super(inventory, slot);
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            // Only the menu's capacity field is synchronized to the client.
+            if (getMenu() instanceof InscriberMenu menu && menu.isClientSide()) {
+                return menu.inputCapacity.getStackSize();
+            }
+            return super.getMaxStackSize();
+        }
+
+        @Override
+        public boolean isDraggable() {
+            // QUICK_CRAFT writes directly to the slot, bypassing safeInsert.
+            var stack = getItem();
+            return super.isDraggable() && (stack.isEmpty() || stack.getCount() < getMaxStackSize(stack));
+        }
+
+        @Override
+        public ItemStack safeInsert(ItemStack input, int amount) {
+            // Lowering the limit can leave an oversized stack. Vanilla would insert a negative amount.
+            return getItem().getCount() >= getMaxStackSize(input) ? input : super.safeInsert(input, amount);
+        }
+    }
 
     public InscriberMenu(int id, Inventory ip, InscriberBlockEntity host) {
         super(TYPE, id, ip, host);
 
         var inv = host.getInternalInventory();
 
-        var top = new AppEngSlot(inv, 0);
+        var top = new InputSlot(inv, 0);
         top.setIcon(Icon.BACKGROUND_PLATE);
         top.setEmptyTooltip(
                 () -> separateSides == YesNo.YES ? Tooltips.inputSlot(Side.TOP) : Tooltips.inputSlot(Side.ANY));
         this.top = this.addSlot(top, SlotSemantics.INSCRIBER_PLATE_TOP);
 
-        var bottom = new AppEngSlot(inv, 1);
+        var bottom = new InputSlot(inv, 1);
         bottom.setIcon(Icon.BACKGROUND_PLATE);
         bottom.setEmptyTooltip(
                 () -> separateSides == YesNo.YES ? Tooltips.inputSlot(Side.BOTTOM) : Tooltips.inputSlot(Side.ANY));
         this.bottom = this.addSlot(bottom, SlotSemantics.INSCRIBER_PLATE_BOTTOM);
 
-        var middle = new AppEngSlot(inv, 2);
+        var middle = new InputSlot(inv, 2);
         middle.setIcon(Icon.BACKGROUND_INGOT);
         middle.setEmptyTooltip(
                 () -> separateSides == YesNo.YES ? Tooltips.inputSlot(Side.LEFT, Side.RIGHT, Side.BACK, Side.FRONT)
@@ -100,7 +132,8 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
     protected void loadSettingsFromHost(IConfigManager cm) {
         this.separateSides = getHost().getConfigManager().getSetting(Settings.INSCRIBER_SEPARATE_SIDES);
         this.autoExport = getHost().getConfigManager().getSetting(Settings.AUTO_EXPORT);
-        this.bufferSize = getHost().getConfigManager().getSetting(Settings.INSCRIBER_BUFFER_SIZE);
+        this.inputCapacity = getHost().getConfigManager().getSetting(Settings.INSCRIBER_INPUT_CAPACITY);
+        this.bufferSize = inputCapacity == InscriberInputCapacity.MAX ? YesNo.YES : YesNo.NO;
     }
 
     @Override
@@ -165,5 +198,9 @@ public class InscriberMenu extends UpgradeableMenu<InscriberBlockEntity> impleme
 
     public YesNo getBufferSize() {
         return bufferSize;
+    }
+
+    public InscriberInputCapacity getInputCapacity() {
+        return inputCapacity;
     }
 }

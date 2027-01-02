@@ -56,13 +56,15 @@ public class OverlayManager {
 
     @SubscribeEvent
     public void renderWorldLastEvent(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS
+                || overlayHandlers.isEmpty()) {
             return;
         }
 
         Minecraft minecraft = Minecraft.getInstance();
         BufferSource buffer = minecraft.renderBuffers().bufferSource();
         PoseStack poseStack = event.getPoseStack();
+        boolean rendered = false;
 
         poseStack.pushPose();
 
@@ -72,13 +74,16 @@ public class OverlayManager {
         for (var handler : overlayHandlers.values()) {
             if (handler.source.getOverlayBlockEntity().getLevel() == minecraft.level) {
                 handler.render(poseStack, buffer);
+                rendered = true;
             }
         }
 
         poseStack.popPose();
 
-        buffer.endBatch(OverlayRenderType.getBlockHilightFace());
-        buffer.endBatch(OverlayRenderType.getBlockHilightLine());
+        if (rendered) {
+            buffer.endBatch(OverlayRenderType.getBlockHilightFace());
+            buffer.endBatch(OverlayRenderType.getBlockHilightLine());
+        }
     }
 
     public OverlayRenderer showArea(IOverlayDataSource source) {

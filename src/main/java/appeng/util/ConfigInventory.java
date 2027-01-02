@@ -10,11 +10,14 @@ import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.material.Fluid;
 
 import appeng.api.config.Actionable;
+import appeng.api.config.FuzzyMode;
 import appeng.api.stacks.*;
 import appeng.api.storage.AEKeyFilter;
 import appeng.helpers.externalstorage.GenericStackInv;
 import appeng.helpers.externalstorage.GenericStackInv.Mode;
 import appeng.me.helpers.BaseActionSource;
+import appeng.util.prioritylist.IPartitionList;
+import appeng.util.prioritylist.UnresolvedPriorityList;
 
 /**
  * Configuration inventories contain a set of {@link AEKey} references that configure how certain aspects of a machine
@@ -117,6 +120,29 @@ public class ConfigInventory extends GenericStackInv {
             }
         }
         return result;
+    }
+
+    public IPartitionList createPartitionList(int maxSlots, @Nullable FuzzyMode fuzzyMode) {
+        var builder = IPartitionList.builder();
+        if (fuzzyMode != null) {
+            builder.fuzzyMode(fuzzyMode);
+        }
+        boolean hasResolved = false;
+        boolean hasUnresolved = false;
+        int limit = Math.min(stacks.length, maxSlots);
+        for (int i = 0; i < limit; i++) {
+            var key = getKey(i);
+            if (key != null) {
+                builder.add(key);
+                hasResolved = true;
+            } else if (isSlotUnresolved(i)) {
+                hasUnresolved = true;
+            }
+        }
+        if (!hasResolved && hasUnresolved) {
+            return UnresolvedPriorityList.INSTANCE;
+        }
+        return builder.build();
     }
 
     @Override

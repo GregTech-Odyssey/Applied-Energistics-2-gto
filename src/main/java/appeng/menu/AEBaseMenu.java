@@ -47,6 +47,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
+import appeng.api.behaviors.ContainerItemContext;
 import appeng.api.behaviors.ContainerItemStrategies;
 import appeng.api.config.Actionable;
 import appeng.api.implementations.menuobjects.ItemMenuHost;
@@ -455,7 +456,8 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
             if (selectedSlots.isEmpty() && playerSide && !tis.isEmpty()) {
                 // target slots in the menu...
                 for (Slot cs : this.slots) {
-                    if (cs instanceof FakeSlot && !isPlayerSideSlot(cs)) {
+                    if (cs instanceof FakeSlot fake && !isPlayerSideSlot(cs)
+                            && fake.isSlotEnabled() && fake.canAutoSetFilter()) {
                         var destination = cs.getItem();
                         if (ItemStack.isSameItemSameTags(destination, tis)) {
                             break; // Item is already in the filter
@@ -644,38 +646,61 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
     }
 
     protected final void handleFillingHeldItem(FillingSource source, AEKey what) {
-        var ctx = ContainerItemStrategies.findCarriedContextForKey(what, getPlayer(), this);
-        if (ctx == null) {
-            return;
+        handleFillingHeldItem(source, what, 1);
+    }
+
+    protected final void handleFillingHeldItem(FillingSource source, AEKey what, int maxContainers) {
+        ContainerItemContext lastFilled = null;
+        var player = getPlayer();
+        var playerInv = player.getInventory();
+        var initialItem = getCarried().getItem();
+
+        for (int i = 0; i < maxContainers; i++) {
+            var carried = getCarried();
+            if (carried.isEmpty() || carried.getItem() != initialItem) {
+                break;
+            }
+            if (carried.getCount() > 1 && playerInv.getFreeSlot() == -1) {
+                break;
+            }
+
+            var ctx = ContainerItemStrategies.findCarriedContextForKey(what, player, this);
+            if (ctx == null) {
+                break;
+            }
+
+            // Check if we can pull out of the system
+            var canPull = source.extract(Long.MAX_VALUE, Actionable.SIMULATE);
+            if (canPull <= 0) {
+                break;
+            }
+
+            // Check how much we can store in the item
+            long amountAllowed = ctx.insert(what, canPull, Actionable.SIMULATE);
+            if (amountAllowed == 0) {
+                break; // Nothing.
+            }
+
+            // Now actually pull out of the system
+            var extracted = source.extract(amountAllowed, Actionable.MODULATE);
+            if (extracted <= 0) {
+                // Something went wrong
+                AELog.error("Unable to pull fluid out of the ME system even though the simulation said yes ");
+                break;
+            }
+
+            // How much could fit into the carried container
+            long inserted = ctx.insert(what, extracted, Actionable.MODULATE);
+            if (inserted == 0) {
+                break;
+            }
+
+            lastFilled = ctx;
         }
 
-        // Check if we can pull out of the system
-        var canPull = source.extract(Long.MAX_VALUE, Actionable.SIMULATE);
-        if (canPull <= 0) {
-            return;
+        if (lastFilled != null) {
+            lastFilled.playFillSound(player, what);
         }
-
-        // Check how much we can store in the item
-        long amountAllowed = ctx.insert(what, canPull, Actionable.SIMULATE);
-        if (amountAllowed == 0) {
-            return; // Nothing.
-        }
-
-        // Now actually pull out of the system
-        var extracted = source.extract(amountAllowed, Actionable.MODULATE);
-        if (extracted <= 0) {
-            // Something went wrong
-            AELog.error("Unable to pull fluid out of the ME system even though the simulation said yes ");
-            return;
-        }
-
-        // How much could fit into the carried container
-        long inserted = ctx.insert(what, extracted, Actionable.MODULATE);
-        if (inserted == 0) {
-            return;
-        }
-
-        ctx.playFillSound(getPlayer(), what);
     }
 
     protected interface EmptyingSink {
@@ -683,41 +708,68 @@ public abstract class AEBaseMenu extends AbstractContainerMenu {
     }
 
     protected final void handleEmptyHeldItem(EmptyingSink sink) {
-        var ctx = ContainerItemStrategies.findCarriedContext(null, getPlayer(), this);
-        if (ctx == null) {
-            return;
+        handleEmptyHeldItem(sink, 1);
+    }
+
+    protected final void handleEmptyHeldItem(EmptyingSink sink, int maxContainers) {
+        ContainerItemContext lastEmptied = null;
+        AEKey lastWhat = null;
+        var player = getPlayer();
+        var playerInv = player.getInventory();
+        var initialItem = getCarried().getItem();
+
+        for (int i = 0; i < maxContainers; i++) {
+            var carried = getCarried();
+            if (carried.isEmpty() || carried.getItem() != initialItem) {
+                break;
+            }
+            if (carried.getCount() > 1 && playerInv.getFreeSlot() == -1) {
+                break;
+            }
+
+            var ctx = ContainerItemStrategies.findCarriedContext(null, player, this);
+            if (ctx == null) {
+                break;
+            }
+
+            // See how much we can drain from the item
+            var content = ctx.getExtractableContent();
+            if (content == null) {
+                break;
+            }
+
+            var what = content.what();
+            var amount = content.amount();
+
+            // Check if we can push into the system
+            var canInsert = sink.insert(what, amount, Actionable.SIMULATE);
+            if (canInsert <= 0) {
+                break;
+            }
+
+            // Some containers can only drain whole buckets or fixed increments.
+            var drainable = ctx.extract(what, canInsert, Actionable.SIMULATE);
+            if (drainable <= 0 || drainable != canInsert
+                    && sink.insert(what, drainable, Actionable.SIMULATE) != drainable) {
+                break;
+            }
+            var extracted = ctx.extract(what, drainable, Actionable.MODULATE);
+            if (extracted <= 0) {
+                break;
+            }
+
+            if (sink.insert(what, extracted, Actionable.MODULATE) != extracted) {
+                AELog.error("Failed to insert previously simulated %s into ME system", what);
+                break;
+            }
+
+            lastEmptied = ctx;
+            lastWhat = what;
         }
 
-        // See how much we can drain from the item
-        var content = ctx.getExtractableContent();
-        if (content == null) {
-            return;
+        if (lastEmptied != null) {
+            lastEmptied.playEmptySound(player, lastWhat);
         }
-
-        var what = content.what();
-        var amount = content.amount();
-
-        // Check if we can push into the system
-        var canInsert = sink.insert(what, amount, Actionable.SIMULATE);
-        if (canInsert <= 0) {
-            return;
-        }
-
-        // Actually drain
-        var extracted = ctx.extract(what, canInsert, Actionable.MODULATE);
-        if (extracted != canInsert) {
-            AELog.error(
-                    "Fluid item [%s] reported a different possible amount to drain than it actually provided.",
-                    getCarried());
-            return;
-        }
-
-        if (sink.insert(what, extracted, Actionable.MODULATE) != extracted) {
-            AELog.error("Failed to insert previously simulated %s into ME system", what);
-            return;
-        }
-
-        ctx.playEmptySound(getPlayer(), what);
     }
 
     private void handleFakeSlotAction(FakeSlot fakeSlot, InventoryAction action) {

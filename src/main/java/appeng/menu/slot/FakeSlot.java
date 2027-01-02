@@ -69,6 +69,13 @@ public class FakeSlot extends AppEngSlot implements IDraggableSlot {
         return slot < getInventory().size() && getInventory().isItemValid(slot, stack);
     }
 
+    // Missing filters look empty, but only an explicit edit should replace them.
+    public boolean canAutoSetFilter() {
+        var inv = getInventory();
+        return slot < inv.size()
+                && (!(inv instanceof ConfigMenuInventory config) || !config.getDelegate().isSlotUnresolved(slot));
+    }
+
     @Override
     public int getIndex() {
         return index;

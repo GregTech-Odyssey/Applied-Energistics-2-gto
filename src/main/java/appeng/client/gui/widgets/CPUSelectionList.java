@@ -32,6 +32,8 @@ import appeng.core.localization.Tooltips;
 import appeng.menu.me.crafting.CraftingStatusMenu;
 import appeng.util.ReadableNumberConverter;
 
+import com.gto.ae.core.localization.ExtendedLangs;
+
 public class CPUSelectionList implements ICompositeWidget {
 
     private static final int BASE_ROWS = 6;
@@ -124,6 +126,9 @@ public class CPUSelectionList implements ICompositeWidget {
                 tooltipLines.add(
                         ButtonToolTips.CpuStatusCrafting.text(
                                 Tooltips.ofAmount(currentJob)).append(" ").append(currentJob.what().getDisplayName()));
+                if (cpu.paused()) {
+                    tooltipLines.add(ExtendedLangs.CpuStatusPaused.text().withStyle(ChatFormatting.GOLD));
+                }
                 tooltipLines.add(
                         ButtonToolTips.CpuStatusCraftedIn.text(
                                 Tooltips.ofPercent(cpu.progress()),
@@ -220,7 +225,11 @@ public class CPUSelectionList implements ICompositeWidget {
             var currentJob = cpu.currentJob();
             if (currentJob != null) {
                 // Show what was initially requested
-                drawIcon(guiGraphics, Icon.S_CRAFT, x + 2, y + 9);
+                if (cpu.paused()) {
+                    drawPauseIcon(guiGraphics, x + 3, y + 10);
+                } else {
+                    drawIcon(guiGraphics, Icon.S_CRAFT, x + 2, y + 9);
+                }
                 var craftAmt = currentJob.what().formatAmount(currentJob.amount(), AmountFormat.SLOT);
                 drawScaledText(guiGraphics, font, craftAmt, textColorArgb, x + 14, y + 13);
                 drawScaledKey(minecraft, guiGraphics, currentJob.what(), x + 55, y + 9);
@@ -232,7 +241,8 @@ public class CPUSelectionList implements ICompositeWidget {
                         y + buttonBg.getSrcHeight() - 3,
                         x + 1 + progress,
                         y + buttonBg.getSrcHeight() - 2,
-                        menu.getSelectedCpuSerial() == cpu.serial() ? 0xFF7da9d2 : selectedColor);
+                        cpu.paused() ? 0xFFFFAA00
+                                : menu.getSelectedCpuSerial() == cpu.serial() ? 0xFF7da9d2 : selectedColor);
             } else {
                 drawIcon(guiGraphics, Icon.S_STORAGE, x + 24, y + 9);
                 drawScaledText(guiGraphics, font, formatStorage(cpu), textColorArgb, x + 36, y + 13);
@@ -255,6 +265,11 @@ public class CPUSelectionList implements ICompositeWidget {
 
     private static void drawIcon(GuiGraphics guiGraphics, Icon icon, int x, int y) {
         icon.getBlitter().dest(x, y).blit(guiGraphics);
+    }
+
+    private static void drawPauseIcon(GuiGraphics guiGraphics, int x, int y) {
+        guiGraphics.fill(x, y, x + 2, y + 7, 0xFFFFAA00);
+        guiGraphics.fill(x + 4, y, x + 6, y + 7, 0xFFFFAA00);
     }
 
     private static void drawScaledText(GuiGraphics guiGraphics, Font font, String text, int color, int x, int y) {

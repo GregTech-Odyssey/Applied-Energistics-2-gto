@@ -51,25 +51,34 @@ public class CraftingCpuHelper {
             ListCraftingInventory cpuInventory, IActionSource src) {
         var storage = grid.getStorageService().getInventory();
 
-        for (var entry : plan.usedItems()) {
-            var what = entry.getKey();
-            var toExtract = entry.getLongValue();
-            var extracted = storage.extract(what, toExtract, Actionable.MODULATE, src);
-            cpuInventory.insert(what, extracted, Actionable.MODULATE);
-
-            if (extracted < toExtract) {
-                // Failed to extract everything, reinject and hope for the best.
-                // TODO: maybe voiding items that fail to re-insert is not the best thing to do?
-                for (var stored : cpuInventory.list) {
-                    storage.insert(stored.getKey(), stored.getLongValue(), Actionable.MODULATE, src);
+        var taken = new KeyCounter();
+        boolean complete = false;
+        try {
+            for (var entry : plan.usedItems()) {
+                var what = entry.getKey();
+                var toExtract = entry.getLongValue();
+                var extracted = storage.extract(what, toExtract, Actionable.MODULATE, src);
+                if (extracted > 0) {
+                    taken.add(what, extracted);
+                    cpuInventory.insert(what, extracted, Actionable.MODULATE);
                 }
-                cpuInventory.clear();
-
-                return new GenericStack(what, toExtract - extracted);
+                if (extracted < toExtract) {
+                    return new GenericStack(what, toExtract - extracted);
+                }
+            }
+            complete = true;
+            return null;
+        } finally {
+            if (!complete) {
+                // Only undo this attempt. The idle CPU retries anything the network could not take back.
+                for (var entry : taken) {
+                    var returned = storage.insert(entry.getKey(), entry.getLongValue(), Actionable.MODULATE, src);
+                    if (returned > 0) {
+                        cpuInventory.extract(entry.getKey(), returned, Actionable.MODULATE);
+                    }
+                }
             }
         }
-
-        return null;
     }
 
     public static CompoundTag generateLinkData(UUID craftId, boolean standalone, boolean req) {

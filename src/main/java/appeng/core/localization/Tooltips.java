@@ -208,7 +208,13 @@ public final class Tooltips {
     public static final long[] DECIMAL_NUMS = new long[] { 1000L, 1000_000L, 1000_000_000L, 1000_000_000_000L,
             1000_000_000_000_000L,
             1000_000_000_000_000_000L };
-    public static final long[] BYTE_NUMS = new long[] { 1024L, 1024 * 1024L, 1024 * 1024 * 1024L, 1024 * 1024 * 1024L };
+    public static final long[] BYTE_NUMS = new long[] {
+            1024L,
+            1024L * 1024L,
+            1024L * 1024L * 1024L,
+            1024L * 1024L * 1024L * 1024L,
+            1024L * 1024L * 1024L * 1024L * 1024L,
+            1024L * 1024L * 1024L * 1024L * 1024L * 1024L };
 
     public static Component ofAmount(GenericStack stack) {
         return Component.literal(stack.what().formatAmount(stack.amount(), AmountFormat.FULL))
@@ -240,7 +246,7 @@ public final class Tooltips {
             return new Amount(getAmount(amount, 1), "");
         } else {
             int i = 0;
-            while (amount / DECIMAL_NUMS[i] >= 1000) {
+            while (i < DECIMAL_NUMS.length - 1 && amount / DECIMAL_NUMS[i] >= 1000) {
                 i++;
             }
             return new Amount(getAmount(amount, DECIMAL_NUMS[i]), units[i]);
@@ -252,7 +258,7 @@ public final class Tooltips {
             return new MaxedAmount(getAmount(amount, 1), getAmount(max, 1), "");
         } else {
             int i = 0;
-            while (max / DECIMAL_NUMS[i] >= 1000) {
+            while (i < DECIMAL_NUMS.length - 1 && max / DECIMAL_NUMS[i] >= 1000) {
                 i++;
             }
             return new MaxedAmount(getAmount(amount, DECIMAL_NUMS[i]), getAmount(max, DECIMAL_NUMS[i]), units[i]);
@@ -264,7 +270,7 @@ public final class Tooltips {
             return new Amount(String.valueOf(amount), "");
         } else {
             int i = 0;
-            while (i < BYTE_NUMS.length && amount / BYTE_NUMS[i] >= 1000) {
+            while (i < BYTE_NUMS.length - 1 && amount / BYTE_NUMS[i] >= 1000) {
                 i++;
             }
             return new Amount(getAmount(amount, BYTE_NUMS[i]), units[i]);
@@ -276,7 +282,7 @@ public final class Tooltips {
             return new Amount(String.valueOf(amount), "");
         } else {
             int i = 0;
-            while (i < DECIMAL_NUMS.length && amount / DECIMAL_NUMS[i] >= 1000) {
+            while (i < DECIMAL_NUMS.length - 1 && amount / DECIMAL_NUMS[i] >= 1000) {
                 i++;
             }
             return new Amount(getAmount(amount, DECIMAL_NUMS[i]), units[i]);
@@ -288,7 +294,7 @@ public final class Tooltips {
             return new MaxedAmount(String.valueOf(amount), String.valueOf(max), "");
         } else {
             int i = 0;
-            while (max / DECIMAL_NUMS[i] >= 1000) {
+            while (i < DECIMAL_NUMS.length - 1 && max / DECIMAL_NUMS[i] >= 1000) {
                 i++;
             }
             return new MaxedAmount(getAmount(amount, DECIMAL_NUMS[i]), getAmount(max, DECIMAL_NUMS[i]), units[i]);

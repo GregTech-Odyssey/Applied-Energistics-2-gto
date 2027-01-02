@@ -91,6 +91,15 @@ public interface MEStorage {
     }
 
     /**
+     * Free item units shared by all keys, or -1 for storages without this capacity model. A nonnegative value opts into
+     * multi-drop previews. Simulated inserts still determine each key's individual limit. Multiple views must expose
+     * the same resource identity.
+     */
+    default long getSharedItemCapacity() {
+        return -1;
+    }
+
+    /**
      * 一次AEKeyMap.get() 记为 1
      */
     int operationTime();

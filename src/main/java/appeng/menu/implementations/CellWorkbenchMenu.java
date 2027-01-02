@@ -188,6 +188,9 @@ public class CellWorkbenchMenu extends UpgradeableMenu<CellWorkbenchBlockEntity>
         var it = iterateCellStacks(is);
 
         for (int x = 0; x < inv.size(); x++) {
+            if (inv.isSlotUnresolved(x)) {
+                continue;
+            }
             if (it.hasNext()) {
                 inv.setStack(x, new GenericStack(it.next(), 0));
             } else {

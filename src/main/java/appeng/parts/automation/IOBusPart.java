@@ -164,18 +164,8 @@ public abstract class IOBusPart extends UpgradeablePart implements IGridTickable
 
     protected final IPartitionList getFilter() {
         if (filter == null) {
-            var filterBuilder = IPartitionList.builder();
-            var config = getConfig();
-            for (int i = 0, slots = availableSlots(); i < slots; i++) {
-                var key = config.getKey(i);
-                if (key != null) {
-                    filterBuilder.add(key);
-                }
-            }
-            if (isUpgradedWith(AEItems.FUZZY_CARD)) {
-                filterBuilder.fuzzyMode(this.getConfigManager().getSetting(Settings.FUZZY_MODE));
-            }
-            filter = filterBuilder.build();
+            filter = getConfig().createPartitionList(availableSlots(),
+                    isUpgradedWith(AEItems.FUZZY_CARD) ? getConfigManager().getSetting(Settings.FUZZY_MODE) : null);
         }
         return filter;
     }

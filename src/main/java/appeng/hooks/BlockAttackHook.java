@@ -57,15 +57,18 @@ public final class BlockAttackHook {
         }
 
         if (BlockAttackHook.onBlockAttackedOnClient(player, level, hitResult)) {
-            // Prevent this from being called again immediately on the next tick
-            // Vanilla also uses a 5 tick delay (-> 250ms)
-            Minecraft.getInstance().gameMode.destroyDelay = 5;
+            delayNextAttack();
 
             // Consume the action, but do not send a packet to the server,
             // since we're handling that ourselves.
             return InteractionResult.FAIL;
         }
         return InteractionResult.PASS;
+    }
+
+    public static void delayNextAttack() {
+        // Match vanilla's five tick delay when holding the attack button.
+        Minecraft.getInstance().gameMode.destroyDelay = 5;
     }
 
     private static boolean onBlockAttackedOnClient(Player player, Level level, BlockHitResult hitResult) {

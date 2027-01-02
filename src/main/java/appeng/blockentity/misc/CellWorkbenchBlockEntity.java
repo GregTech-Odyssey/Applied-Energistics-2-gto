@@ -153,7 +153,7 @@ public class CellWorkbenchBlockEntity extends AEBaseBlockEntity
 
     public static void copy(GenericStackInv from, GenericStackInv to) {
         for (int i = 0; i < Math.min(from.size(), to.size()); ++i) {
-            to.setStack(i, from.getStack(i));
+            to.copySlotFrom(i, from);
         }
         for (int i = from.size(); i < to.size(); i++) {
             to.setStack(i, null);

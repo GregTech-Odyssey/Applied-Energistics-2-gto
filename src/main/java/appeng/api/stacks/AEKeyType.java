@@ -95,6 +95,10 @@ public abstract class AEKeyType<T extends AEKey> extends IdentityKey {
         return id;
     }
 
+    public boolean isStorageType() {
+        return true;
+    }
+
     public final Class<T> getKeyClass() {
         return keyClass;
     }

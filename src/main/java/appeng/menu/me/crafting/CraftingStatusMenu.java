@@ -167,7 +167,8 @@ public class CraftingStatusMenu extends CraftingCPUMenu implements ISubMenu {
                     cpu.getSelectionMode(),
                     status != null ? status.crafting() : null,
                     progress,
-                    status != null ? status.elapsedTimeNanos() : 0));
+                    status != null ? status.elapsedTimeNanos() : 0,
+                    cpu.isPaused()));
         }
         entries.sort(CPU_COMPARATOR);
         return new CraftingCpuList(entries);
@@ -264,7 +265,20 @@ public class CraftingStatusMenu extends CraftingCPUMenu implements ISubMenu {
             CpuSelectionMode mode,
             GenericStack currentJob,
             float progress,
-            long elapsedTimeNanos) {
+            long elapsedTimeNanos,
+            boolean paused) {
+        public CraftingCpuListEntry(
+                int serial,
+                long storage,
+                int coProcessors,
+                Component name,
+                CpuSelectionMode mode,
+                GenericStack currentJob,
+                float progress,
+                long elapsedTimeNanos) {
+            this(serial, storage, coProcessors, name, mode, currentJob, progress, elapsedTimeNanos, false);
+        }
+
         public static CraftingCpuListEntry readFromPacket(FriendlyByteBuf data) {
             return new CraftingCpuListEntry(
                     data.readInt(),
@@ -274,7 +288,8 @@ public class CraftingStatusMenu extends CraftingCPUMenu implements ISubMenu {
                     data.readEnum(CpuSelectionMode.class),
                     GenericStack.readBuffer(data),
                     data.readFloat(),
-                    data.readVarLong());
+                    data.readVarLong(),
+                    data.readBoolean());
         }
 
         public void writeToPacket(FriendlyByteBuf data) {
@@ -289,6 +304,7 @@ public class CraftingStatusMenu extends CraftingCPUMenu implements ISubMenu {
             GenericStack.writeBuffer(currentJob, data);
             data.writeFloat(progress);
             data.writeVarLong(elapsedTimeNanos);
+            data.writeBoolean(paused);
         }
     }
 }

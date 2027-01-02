@@ -13,11 +13,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+
 import appeng.api.behaviors.ExternalStorageStrategy;
 import appeng.api.behaviors.PickupStrategy;
 import appeng.api.behaviors.PlacementStrategy;
 import appeng.api.behaviors.StackExportStrategy;
 import appeng.api.behaviors.StackImportStrategy;
+import appeng.api.config.KeyTypeSelection;
 import appeng.api.identity.IdentityKeyObjectMap;
 import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.AEKeyTypes;
@@ -89,11 +92,23 @@ public final class StackWorldBehaviors {
         return what -> placementStrategies.getMap().containsKey(what.getType());
     }
 
+    public static boolean hasImportStrategy(AEKeyType<?> type) {
+        return importStrategies.getMap().containsKey(type);
+    }
+
     public static StackImportStrategy createImportFacade(ServerLevel level, BlockPos fromPos, Direction fromSide) {
-        var strategies = new ArrayList<StackImportStrategy>(importStrategies.getMap().size());
-        for (var supplier : importStrategies.getMap().values()) {
-            strategies.add(supplier.create(level, fromPos, fromSide));
-        }
+        return createImportFacade(level, fromPos, fromSide, KeyTypeSelection.ALL);
+    }
+
+    public static StackImportStrategy createImportFacade(ServerLevel level, BlockPos fromPos, Direction fromSide,
+            KeyTypeSelection selection) {
+        var factories = importStrategies.getMap();
+        var strategies = new ObjectArrayList<StackImportStrategy>(factories.size());
+        factories.forEach((type, factory) -> {
+            if (selection.includes(type)) {
+                strategies.add(factory.create(level, fromPos, fromSide));
+            }
+        });
         return new StackImportFacade(strategies);
     }
 

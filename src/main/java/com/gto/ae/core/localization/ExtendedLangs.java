@@ -10,6 +10,8 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     PressArchaeologySource("用刷子清扫可疑的陨石，寻找四种压印模板和福鲁伊克斯升级锻造模板。",
             "Brush suspicious sky stone to find the four inscriber presses and the Fluix Upgrade Smithing Template."),
     SkyStoneSource("在远古世界的陨石矿脉中开采。", "Mine Sky Stone veins in the Ancient World."),
+    FacadePropertySelected("伪装板选中属性：%s = %s", "Selected facade property: %s = %s"),
+    FacadePropertyChanged("伪装板属性已更新：%s = %s", "Updated facade property: %s = %s"),
     FacilityManagementShort("设施管理", "Facility Management"),
     WorkingStatus("工作状态：%s", "Working Status: %s"),
     WorkingStatusIdle("§a空闲§r", "§aIdle§r"),
@@ -194,7 +196,16 @@ public enum ExtendedLangs implements IExtendedLocalizationEnum {
     TerminalFreezeUpdatesOn("终端内容已冻结，仅在放入或取出物品时更新（点击以取消冻结）",
             "Terminal content is frozen and only updates when items are inserted or extracted (click to unfreeze)"),
     TerminalFreezeUpdatesOff("冻结终端内容，使其不随ME网络的变化而更新",
-            "Freeze the terminal content so that it no longer updates with changes in the ME network"),;
+            "Freeze the terminal content so that it no longer updates with changes in the ME network"),
+    KeyTypeFilterHint("左键多选类型，右键切换预设", "Left-click to select types, right-click to cycle presets"),
+    KeyTypeFilterAll("全部", "All"),
+    KeyTypeFilterNone("无", "None"),
+    KeyTypeFilterDone("完成", "Done"),
+    InscriberBufferOne("堆叠上限：1", "Stack to 1"),
+    InscriberBufferFour("堆叠上限：4", "Stack to 4"),
+    InscriberBufferMax("堆叠上限：64", "Stack to 64"),
+    CpuStatusPaused("已暂停", "Paused"),
+    DarkMode("深色模式", "Dark Mode"),;
 
     private final String enText;
     private final String cnText;
