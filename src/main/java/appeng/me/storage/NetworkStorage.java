@@ -459,10 +459,14 @@ public final class NetworkStorage implements MEStorage {
      * During a crafting mount's insert, reserve credit for outputs that still need to reach storage. The CPU must only
      * count the part accepted by later mounts, in reservation order. Modulating inserts deliver receipts synchronously
      * after releasing this network's mounts, so a finishing CPU can return its remaining items.
+     * <p>
+     * Use the action mode of the current insert. Non-positive claims and calls outside the crafting mount are ignored.
+     * Simulation reserves capacity but never delivers a receipt. The callback receives only the positive amount stored,
+     * which can be less than requested.
      */
     public void confirmCraftingOnStorage(long amount, ObjLongConsumer<AEKey> receipt, Actionable mode) {
         // Several CPUs may request credit for the same items. Only the first claims can be honored.
-        if (receiptCapacity == 0) {
+        if (amount <= 0 || receiptCapacity == 0) {
             return;
         }
         amount = Math.min(amount, receiptCapacity);
@@ -521,7 +525,7 @@ public final class NetworkStorage implements MEStorage {
                     child.reservedByParent = reserved;
                     try {
                         accepted = inv.insert(what, remaining, type, src);
-                        reserved -= Math.min(reserved, accepted - child.claimedByCpus);
+                        reserved -= Math.min(reserved, Math.max(0, accepted - child.claimedByCpus));
                     } finally {
                         child.reservedByParent = 0;
                         child.claimedByCpus = 0;

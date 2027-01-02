@@ -369,7 +369,6 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
         private AEKeyObjectMap<AEItemKey, IntArrayList> activeSlots;
         @Nullable
         private AEKeyObjectMap<AEItemKey, IntArrayList> rebuildSlots;
-        private boolean indexValid;
         private boolean readingIndex;
         private int lastObservedSlot = -1;
 
@@ -434,7 +433,8 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
 
             int inserted = amount - remaining.getCount();
             if (!simulate && inserted > 0) {
-                this.indexValid = false;
+                this.activeSlots = null;
+                this.rebuildSlots = null;
             }
             return inserted;
         }
@@ -460,7 +460,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 }
                 slotCount = limitAfterExtraction(slotCount, totalExtracted, amount - totalExtracted, mode);
             }
-            var candidates = indexValid ? activeSlots.get(itemKey) : null;
+            var candidates = activeSlots != null ? activeSlots.get(itemKey) : null;
             // Handler callbacks may refresh the inventory twice, recycling even the active buffer.
             boolean wasReading = readingIndex;
             readingIndex = wasReading || candidates != null;
@@ -642,9 +642,7 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                 var previousActive = this.activeSlots;
                 this.activeSlots = target;
                 this.rebuildSlots = previousActive;
-                this.indexValid = true;
             } else {
-                this.indexValid = false;
                 this.activeSlots = null;
                 this.rebuildSlots = null;
             }

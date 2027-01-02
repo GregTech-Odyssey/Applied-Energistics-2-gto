@@ -35,6 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.locale.Language;
@@ -261,6 +262,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
         int textColor = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
 
         final int scrollLevel = scrollbar.getCurrentScroll();
+        boolean showSelection = this.gto$batchMoveMode && !this.gto$selectedSlots.isEmpty();
         boolean scrollingGroupHovered = false;
         int i = 0;
         for (; i < this.visibleRows; ++i) {
@@ -296,7 +298,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                                         0x55ffaa00);
                             }
                         }
-                        if (this.gto$batchMoveMode && this.gto$isSelected(container.getServerId(), offset + col)) {
+                        if (showSelection && this.gto$isSelected(container.getServerId(), offset + col)) {
                             guiGraphics.fill(
                                     slot.x,
                                     slot.y,
@@ -466,6 +468,8 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
                     }
                 } else if (machineSlot.getMachineInv().primaryOutputs[machineSlot.slot] != null) {
                     this.gto$toggleSelect(serverId, machineSlot.slot);
+                } else {
+                    menu.getPlayer().displayClientMessage(GuiText.InvalidPattern.text(), false);
                 }
                 return;
             }
@@ -824,6 +828,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
     }
 
     private void gto$updateSlots(PatternContainerRecord record, Int2ObjectMap<ItemStack> slots, int revision) {
+        var level = Minecraft.getInstance().level;
         for (var it = Int2ObjectMaps.fastIterator(slots); it.hasNext();) {
             var entry = it.next();
             int slot = entry.getIntKey();
@@ -834,7 +839,7 @@ public class PatternAccessTermScreen<C extends PatternAccessTermMenu> extends AE
             gto$deselectSlot(record.getServerId(), slot);
             gto$removeOutput(record.primaryOutputs[slot]);
             record.getInventory().setItemDirect(slot, stack);
-            var pattern = stack.isEmpty() ? null : PatternDetailsHelper.decodePattern(stack, minecraft.level, false);
+            var pattern = stack.isEmpty() ? null : PatternDetailsHelper.decodePattern(stack, level, false);
             var output = pattern == null ? null : pattern.getPrimaryOutput().what();
             record.primaryOutputs[slot] = output;
             if (output != null)

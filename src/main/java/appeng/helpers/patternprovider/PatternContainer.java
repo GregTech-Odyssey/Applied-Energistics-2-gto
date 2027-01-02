@@ -36,10 +36,16 @@ public interface PatternContainer {
     interface BatchInventory extends InternalInventory {
         boolean requiresDistinctOutputs();
 
+        /** Advance this revision whenever any write path changes the visible slot contents. */
         long getRevision();
 
+        /**
+         * Replace the slot immediately without invoking irreversible callbacks. The terminal may call this again to
+         * restore the previous contents. A fully rolled back slot receives no commit.
+         */
         void stagePattern(int slot, ItemStack stack);
 
+        /** Publish the final change once all slots have been staged, including changes that survived rollback. */
         void commitPattern(int slot);
     }
 

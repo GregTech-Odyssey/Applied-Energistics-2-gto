@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import net.minecraft.SharedConstants;
@@ -18,16 +19,22 @@ import appeng.api.storage.MEStorage;
 import appeng.me.service.helpers.CraftingServiceStorage;
 
 class CraftReceiptTest {
-    @Test
-    void multipleClaimsCannotOverflowOrDuplicateStorageReceipts() {
+    @BeforeAll
+    static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void multipleClaimsCannotOverflowOrDuplicateStorageReceipts() {
         var key = mock(AEKey.class);
         doReturn(mock(AEKeyType.class)).when(key).getType();
         var net = new NetworkStorage();
         var credited = new AtomicLong();
         net.mount(100, new CraftingServiceStorage(null) {
             public long insert(AEKey k, long n, Actionable mode, IActionSource s) {
+                net.confirmCraftingOnStorage(-1, (x, c) -> fail("negative claim"), mode);
+                net.confirmCraftingOnStorage(0, (x, c) -> fail("zero claim"), mode);
                 net.confirmCraftingOnStorage(n, (x, c) -> credited.addAndGet(c), mode);
                 net.confirmCraftingOnStorage(n, (x, c) -> fail("duplicate credit"), mode);
                 return 1;
@@ -54,5 +61,36 @@ class CraftReceiptTest {
         assertEquals(0, credited.get());
         assertEquals(Long.MAX_VALUE, net.insert(key, Long.MAX_VALUE, Actionable.MODULATE, IActionSource.empty()));
         assertEquals(Long.MAX_VALUE - 1, credited.get());
+    }
+
+    @Test
+    void proxyReportingLessThanChildCpuDoesNotIncreaseParentReservation() {
+        var key = mock(AEKey.class);
+        doReturn(mock(AEKeyType.class)).when(key).getType();
+        var parent = new NetworkStorage();
+        var child = new NetworkStorage();
+        var credited = new AtomicLong();
+        parent.mount(100, new CraftingServiceStorage(null) {
+            public long insert(AEKey k, long n, Actionable mode, IActionSource s) {
+                parent.confirmCraftingOnStorage(2, (x, c) -> credited.addAndGet(c), mode);
+                return 0;
+            }
+        });
+        child.mount(100, new CraftingServiceStorage(null) {
+            public long insert(AEKey k, long n, Actionable mode, IActionSource s) {
+                return n;
+            }
+        });
+        parent.mount(50, new DelegatingMEInventory(child) {
+            public long insert(AEKey k, long n, Actionable mode, IActionSource s) {
+                return Math.min(1, super.insert(k, n, mode, s));
+            }
+        });
+        var storage = mock(MEStorage.class);
+        when(storage.supportsKeyType(any())).thenReturn(true);
+        when(storage.insert(eq(key), anyLong(), eq(Actionable.MODULATE), any())).thenReturn(2L);
+        parent.mount(0, storage);
+        assertEquals(3, parent.insert(key, 8, Actionable.MODULATE, IActionSource.empty()));
+        assertEquals(2, credited.get());
     }
 }
