@@ -13,6 +13,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
 
+import appeng.api.config.IncludeExclude;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IStackWatcher;
 import appeng.api.networking.storage.IStorageWatcherNode;
@@ -24,6 +25,7 @@ import appeng.hooks.ticking.TickHandler;
 import appeng.me.storage.DelegatingMEInventory;
 import appeng.me.storage.MEInventoryHandler;
 import appeng.me.storage.NetworkStorage;
+import appeng.util.prioritylist.IPartitionList;
 
 class StorageServiceJournalTest {
     private static final AEKey[] KEYS = new AEKey[1024];
@@ -59,6 +61,33 @@ class StorageServiceJournalTest {
         TickHandler.INSTANCE.tickCounter++;
         service.onServerEndTick(null);
         return service.getCachedInventory();
+    }
+
+    @Test
+    void filteredMountsSharingAJournalCannotConsumeEachOthersChanges() {
+        var filter = IPartitionList.builder();
+        for (var material : KEYS) {
+            filter.add(material);
+            cell.contents.set(material, 1);
+            cell.contents.set(mock(AEKey.class, withSettings().useConstructor()), 1);
+        }
+        var partition = filter.build();
+        var excluded = new MEInventoryHandler(cell);
+        excluded.setPartitionList(partition);
+        excluded.setWhitelist(IncludeExclude.BLACKLIST);
+        excluded.setExtractFiltering(true, true);
+        var included = new MEInventoryHandler(cell);
+        included.setPartitionList(partition);
+        included.setExtractFiltering(true, true);
+        network.mount(1, excluded);
+        network.mount(0, included);
+
+        assertEquals(2048, refresh().size());
+        cell.set(key, 7);
+        assertEquals(7, refresh().get(key));
+        cell.contents.remove(key);
+        cell.cache.markAsDirty(key);
+        assertFalse(refresh().contains(key));
     }
 
     @Test
