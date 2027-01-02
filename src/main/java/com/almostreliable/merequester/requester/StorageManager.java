@@ -63,10 +63,60 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
             return 0;
 
         var storage = get(slot);
-        if (storage.knownAmount < requests.getAmount(slot) - storage.pendingAmount) {
+        var key = requests.getKey(slot);
+        long target = requests.getAmount(slot);
+        if (storage.knownAmount < target - storage.pendingAmount
+                && !host.getRequesterService().covered(key, target - Math.max(0, storage.knownAmount))) {
             return requests.get(slot).getBatch();
         }
         return 0;
+    }
+
+    public boolean stillNeeded(int slot) {
+        // Don't overwrite knownAmount here. Stock can come and go between two watcher updates without a callback.
+        var request = host.getRequests().get(slot);
+        var key = request.getKey();
+        long available = host.getMainNodeGrid().getStorageService().getCachedInventory().get(key);
+        return !host.getRequesterService().covered(key, request.getAmount() - available);
+    }
+
+    public void reserve(int slot, @Nullable AEKey key, long amount) {
+        var storage = get(slot);
+        if (storage.reservedKey == key && storage.reservedAmount == amount)
+            return;
+        release(slot);
+        if (key == null || amount <= 0)
+            return;
+        storage.reservedKey = key;
+        storage.reservedAmount = amount;
+        host.getRequesterService().reserve(key, amount);
+    }
+
+    public void release(int slot) {
+        var storage = storages[slot];
+        if (storage != null && storage.reservedKey != null) {
+            host.getRequesterService().release(storage.reservedKey, storage.reservedAmount);
+            storage.reservedKey = null;
+            storage.reservedAmount = 0;
+        }
+    }
+
+    public boolean finishLink(int slot) {
+        var storage = get(slot);
+        long buffered = storage.getBufferAmount();
+        storage.setTotalAmount(buffered);
+        // A canceled job can deliver only part of its output. Release the rest even if insertion is blocked.
+        reserve(slot, storage.key, buffered);
+        return buffered > 0;
+    }
+
+    public void exported(int slot, AEKey key, long inserted) {
+        reserve(slot, key, get(slot).bufferAmount);
+        host.getRequesterService().exported(key, inserted);
+    }
+
+    void detach() {
+        stackWatcher = null;
     }
 
     @Override
@@ -100,10 +150,8 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
     void reconcileExport(int slot) {
         // 同一轮内刚入网的产物计入库存。下次调度时即使净变化为零、没有监听回调，也必须结清。
         var storage = storages[slot];
-        if (storage != null && storage.pendingAmount > 0) {
+        if (storage != null && storage.pendingAmount > 0)
             storage.pendingAmount = 0;
-            computeKnownAmount(slot);
-        }
     }
 
     void clear(int slot) {
@@ -145,22 +193,24 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
         var key = host.getRequests().getKey(slot);
         if (key == null)
             return;
-        get(slot).knownAmount = host.getMainNodeGrid()
-                .getStorageService()
-                .getCachedInventory()
-                .get(key);
+        // Only the watcher baseline is safe for sleeping. stillNeeded checks live stock before planning.
+        get(slot).knownAmount = host.getMainNodeGrid().getStorageService().getWatcherAmount(key);
     }
 
     public static class Storage implements TagSerializable<CompoundTag> {
 
         // serialization IDs
         private static final String KEY_ID = "key";
+        private static final String TOTAL_AMOUNT_ID = "total_amount";
         private static final String BUFFER_AMOUNT_ID = "buffer_amount";
         private static final String PENDING_AMOUNT_ID = "pending_amount";
         private static final String KNOWN_AMOUNT_ID = "known_amount";
 
         @Nullable
         private AEKey key; // the item or fluid type stored in this storage
+        @Nullable
+        private AEKey reservedKey;
+        private long reservedAmount;
         private long totalAmount; // total amount of the job that needs to be exported
         private long bufferAmount; // amount of items or fluid in the buffer
         private long pendingAmount; // already inserted, awaiting the next inventory update
@@ -171,6 +221,8 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
             var tag = new CompoundTag();
             if (key != null)
                 tag.put(KEY_ID, key.toTagGeneric());
+            if (totalAmount > 0)
+                tag.putLong(TOTAL_AMOUNT_ID, totalAmount);
             tag.putLong(BUFFER_AMOUNT_ID, bufferAmount);
             tag.putLong(PENDING_AMOUNT_ID, pendingAmount);
             tag.putLong(KNOWN_AMOUNT_ID, knownAmount);
@@ -180,6 +232,7 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
         @Override
         public void deserialize(CompoundTag tag) {
             key = tag.contains(KEY_ID) ? AEKey.fromTagGeneric(tag.getCompound(KEY_ID)) : null;
+            totalAmount = tag.getLong(TOTAL_AMOUNT_ID);
             bufferAmount = tag.getLong(BUFFER_AMOUNT_ID);
             pendingAmount = tag.getLong(PENDING_AMOUNT_ID);
             knownAmount = tag.getLong(KNOWN_AMOUNT_ID);
@@ -205,6 +258,10 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
             }
             this.key = key;
             this.bufferAmount += bufferAmount;
+        }
+
+        long getTotalAmount() {
+            return totalAmount;
         }
 
         public void setTotalAmount(long totalAmount) {
