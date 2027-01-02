@@ -706,6 +706,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         private final InternalInventory client;
         // This is a reference to the real inventory used by this machine
         private final InternalInventory server;
+        private final ItemStack[] seen;
         private long inventoryRevision;
         // All slots sent in one packet share a revision. Unchanged slots keep their previous revision.
         private int revision;
@@ -715,6 +716,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             this.container = container;
             this.server = patterns;
             this.client = new AppEngInternalInventory(this.server.size());
+            this.seen = new ItemStack[client.size()];
             this.inventoryRevision = patterns instanceof BatchInventory batch ? batch.getRevision() : 0;
             this.revisions = new int[client.size()];
             this.group = group;
@@ -731,6 +733,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             var slots = new Int2ObjectArrayMap<ItemStack>(server.size());
             for (int i = 0; i < server.size(); i++) {
                 var stack = server.getStackInSlot(i);
+                seen[i] = stack;
                 if (!stack.isEmpty()) {
                     slots.put(i, stack);
                     revisions[i] = revision;
@@ -753,8 +756,9 @@ public class PatternAccessTermMenu extends AEBaseMenu {
                 if (!forceCheck && current == inventoryRevision)
                     return null;
                 inventoryRevision = current;
+                forceCheck = true;
             }
-            var changedSlots = detectChangedSlots();
+            var changedSlots = detectChangedSlots(forceCheck);
             if (changedSlots == null) {
                 return null;
             }
@@ -764,6 +768,7 @@ public class PatternAccessTermMenu extends AEBaseMenu {
             for (int i = 0; i < changedSlots.size(); i++) {
                 var slot = changedSlots.getInt(i);
                 var stack = server.getStackInSlot(slot);
+                seen[slot] = stack;
                 revisions[slot] = revision;
                 client.setItemDirect(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
                 slots.put(slot, stack);
@@ -775,17 +780,23 @@ public class PatternAccessTermMenu extends AEBaseMenu {
         }
 
         @Nullable
-        private IntList detectChangedSlots() {
+        private IntList detectChangedSlots(boolean forceCheck) {
             IntList changedSlots = null;
             int size = Math.min(server.size(), revisions.length);
             for (int x = 0; x < size; x++) {
                 var stack = server.getStackInSlot(x);
                 var known = client.getStackInSlot(x);
+                // Comparing pattern tags is expensive, so periodic updates skip stacks that were not replaced.
+                if (!forceCheck && stack == seen[x] && stack.getCount() == known.getCount()) {
+                    continue;
+                }
                 if (isDifferent(stack, known)) {
                     if (changedSlots == null) {
                         changedSlots = new IntArrayList();
                     }
                     changedSlots.add(x);
+                } else {
+                    seen[x] = stack;
                 }
             }
             return changedSlots;

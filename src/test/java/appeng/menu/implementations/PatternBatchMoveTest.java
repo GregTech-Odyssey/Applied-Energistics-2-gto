@@ -103,4 +103,26 @@ class PatternBatchMoveTest {
         assertTrue(target.isEmpty());
         assertTrue(source.getStackInSlot(0).is(Items.PAPER));
     }
+
+    @Test
+    void periodicUpdateSkipsUnreplacedStacksButForcedCheckComparesTags() {
+        var inventory = new AppEngInternalInventory(2);
+        var tracker = new ContainerTracker(mock(PatternContainer.class), inventory, null);
+        inventory.setItemDirect(0, new ItemStack(Items.PAPER));
+        assertNotNull(tracker.createUpdatePacket(false));
+        assertNull(tracker.createUpdatePacket(false));
+
+        inventory.getStackInSlot(0).getOrCreateTag().putBoolean("changed", true);
+        assertNull(tracker.createUpdatePacket(false));
+        assertNotNull(tracker.createUpdatePacket(true));
+        assertNull(tracker.createUpdatePacket(true));
+
+        inventory.setItemDirect(0, inventory.getStackInSlot(0).copy());
+        assertNull(tracker.createUpdatePacket(false));
+        inventory.setItemDirect(0, new ItemStack(Items.PAPER));
+        assertNotNull(tracker.createUpdatePacket(false));
+        inventory.setItemDirect(0, ItemStack.EMPTY);
+        assertNotNull(tracker.createUpdatePacket(false));
+        assertNull(tracker.createUpdatePacket(false));
+    }
 }
