@@ -23,7 +23,6 @@ import java.util.*;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Multimaps;
-import com.google.common.collect.SetMultimap;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -56,10 +55,10 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
      */
     private final ObjectArrayList<ProviderState> globalProviders = new ObjectArrayList<>();
     private final ReferenceOpenHashSet<UpdateRequester> requesters = new ReferenceOpenHashSet<>();
-    private final SetMultimap<AEKey, StackWatcher<IStorageWatcherNode>> interests = Multimaps
-            .newSetMultimap(new AEKeyObjectMap<>(), ReferenceOpenHashSet::new);
-    private final InterestManager<StackWatcher<IStorageWatcherNode>> interestManager = new InterestManager<>(
-            this.interests);
+    // Read the backing map directly on dispatch. Multimap.get allocates an empty set even for an unwatched key.
+    private final AEKeyObjectMap<AEKey, Collection<StackWatcher<IStorageWatcherNode>>> interests = new AEKeyObjectMap<>();
+    private final StorageInterests interestManager = new StorageInterests(interests);
+    private boolean firstChange;
     private final NetworkStorage storage;
     /**
      * Publicly exposed cached available stacks.
@@ -71,6 +70,11 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
      */
     private final AEKeyLongMap<AEKey> cachedAvailableAmounts = new AEKeyLongMap<>();
     private volatile boolean cachedStacksNeedUpdate = true;
+    // One entry per grid, valid only for the current cached inventory and the same stopping condition.
+    private int refreshDepth;
+    private boolean hasPartialSum;
+    private long partialSumLimit;
+    private long partialSum;
     private boolean watcherUpdate = false;
 
     /**
@@ -145,6 +149,16 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
     private void updateCachedStacks() {
         cachedStacksNeedUpdate = false;
+        hasPartialSum = false;
+        // A callback may refresh the inventory while changes are being published. The remaining changes then come from
+        // the new snapshot, so batched watchers have to read it again.
+        firstChange = true;
+        refreshDepth++;
+        refreshCachedStacks();
+        refreshDepth--;
+    }
+
+    private void refreshCachedStacks() {
         if (!mountsSynced || storage.usesTrackedQuery()) {
             rebuildCachedStacks();
             return;
@@ -299,7 +313,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
 
     private void watcherUpdate() {
         if (!fullWatcherUpdate) {
-            for (var what : pendingWatcherKeys) {
+            // A callback may rebuild the inventory and clear this set. The next publication then compares everything.
+            pendingWatcherKeys.forEach(what -> {
                 var newAmount = cachedAvailableStacks.get(what);
                 if (newAmount != cachedAvailableAmounts.getAmount(what)) {
                     postWatcherUpdate(what, newAmount);
@@ -309,7 +324,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
                         cachedAvailableAmounts.set(what, newAmount);
                     }
                 }
-            }
+            });
             pendingWatcherKeys.clear();
             return;
         }
@@ -340,11 +355,34 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     }
 
     private void postWatcherUpdate(AEKey what, long newAmount) {
-        for (var watcher : interestManager.get(what)) {
-            watcher.getHost().onStackChange(what, newAmount);
+        var exact = interests.get(what);
+        if (exact != null) {
+            exact.forEach(watcher -> watcher.getHost().onStackChange(what, newAmount));
         }
-        for (var watcher : interestManager.getAllStacksWatchers()) {
-            watcher.getHost().onStackChange(what, newAmount);
+        // Both diff paths publish an already refreshed snapshot. Keep the original first-change callback order.
+        var all = firstChange ? interestManager.getAllStacksWatchers() : interestManager.everyChange;
+        firstChange = false;
+        if (!all.isEmpty()) {
+            all.forEach(watcher -> watcher.getHost().onStackChange(what, newAmount));
+        }
+    }
+
+    private static final class StorageInterests extends InterestManager<StackWatcher<IStorageWatcherNode>> {
+        private final ReferenceOpenHashSet<StackWatcher<IStorageWatcherNode>> everyChange = new ReferenceOpenHashSet<>(
+                1);
+
+        StorageInterests(AEKeyObjectMap<AEKey, Collection<StackWatcher<IStorageWatcherNode>>> interests) {
+            super(Multimaps.newSetMultimap(interests, ReferenceOpenHashSet::new));
+        }
+
+        @Override
+        public void setWatchAll(boolean watchAll, StackWatcher<IStorageWatcherNode> watcher) {
+            super.setWatchAll(watchAll, watcher);
+            if (watchAll && !watcher.getHost().enableStorageBatching()) {
+                everyChange.add(watcher);
+            } else {
+                everyChange.remove(watcher);
+            }
         }
     }
 
@@ -409,6 +447,20 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
             updateCachedStacks();
         }
         return cachedAvailableStacks;
+    }
+
+    @Override
+    public long getCachedAmountUntilAbove(long limit) {
+        // Recursive mount reads may see different intermediate inventories within one refresh.
+        if (refreshDepth != 0) {
+            return IStorageService.super.getCachedAmountUntilAbove(limit);
+        }
+        if (cachedStacksNeedUpdate || !hasPartialSum || partialSumLimit != limit) {
+            partialSum = IStorageService.super.getCachedAmountUntilAbove(limit);
+            partialSumLimit = limit;
+            hasPartialSum = true;
+        }
+        return partialSum;
     }
 
     @Override

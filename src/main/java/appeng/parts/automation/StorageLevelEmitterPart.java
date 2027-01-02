@@ -46,7 +46,6 @@ import appeng.api.stacks.KeyCounter;
 import appeng.core.AppEng;
 import appeng.core.definitions.AEItems;
 import appeng.helpers.IConfigInvHost;
-import appeng.hooks.ticking.TickHandler;
 import appeng.items.parts.PartModels;
 import appeng.menu.MenuOpener;
 import appeng.menu.implementations.StorageLevelEmitterMenu;
@@ -84,7 +83,6 @@ public class StorageLevelEmitterPart extends AbstractLevelEmitterPart
     private final ConfigInventory config = ConfigInventory.configTypes(1, this::configureWatchers);
     private IStackWatcher storageWatcher;
     private IStackWatcher craftingWatcher;
-    private long lastUpdateTick = -1;
 
     private final IStorageWatcherNode stackWatcherNode = new IStorageWatcherNode() {
         @Override
@@ -94,18 +92,17 @@ public class StorageLevelEmitterPart extends AbstractLevelEmitterPart
         }
 
         @Override
+        public boolean enableStorageBatching() {
+            return true;
+        }
+
+        @Override
         public void onStackChange(AEKey what, long amount) {
             if (what.equals(getConfiguredKey()) && !isUpgradedWith(AEItems.FUZZY_CARD)) {
                 lastReportedValue = amount;
                 updateState();
-            } else { // either fuzzy upgrade or null filter
-                // When using a fuzzy upgrade or no filter at all, the level emitter will actively scan the grid
-                // We need to ensure we only do this once per tick in case any stack has changed.
-                long currentTick = TickHandler.INSTANCE.getCurrentTick();
-                if (currentTick != lastUpdateTick) {
-                    lastUpdateTick = currentTick;
-                    updateReportingValue(getGridNode().getGrid());
-                }
+            } else {
+                updateReportingValue(getGridNode().getGrid());
             }
         }
     };
@@ -243,30 +240,17 @@ public class StorageLevelEmitterPart extends AbstractLevelEmitterPart
     }
 
     private void updateReportingValue(IGrid grid) {
-        var stacks = grid.getStorageService().getCachedInventory();
+        var storage = grid.getStorageService();
         var myStack = getConfiguredKey();
 
         if (myStack == null) {
-            this.lastReportedValue = 0;
-            for (var st : stacks) {
-                this.lastReportedValue += st.getLongValue();
-                if (this.lastReportedValue > this.getReportingValue()) {
-                    // Stop here, we have enough info! This prevents blank emitter spam from causing lots of lag.
-                    break;
-                }
-            }
+            this.lastReportedValue = storage.getCachedAmountUntilAbove(getReportingValue());
         } else if (isUpgradedWith(AEItems.FUZZY_CARD)) {
-            this.lastReportedValue = 0;
             var fzMode = this.getConfigManager().getSetting(Settings.FUZZY_MODE);
-            for (var st : stacks.findFuzzyValue(myStack, fzMode)) {
-                this.lastReportedValue += st;
-                if (this.lastReportedValue > this.getReportingValue()) {
-                    // Stop here, we have enough info!
-                    break;
-                }
-            }
+            this.lastReportedValue = storage.getCachedInventory().getFuzzyAmountUntilAbove(myStack, fzMode,
+                    getReportingValue());
         } else {
-            this.lastReportedValue = stacks.get(myStack);
+            this.lastReportedValue = storage.getCachedInventory().get(myStack);
         }
 
         this.updateState();

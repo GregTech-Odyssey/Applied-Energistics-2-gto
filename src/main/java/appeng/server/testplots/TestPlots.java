@@ -96,6 +96,7 @@ public final class TestPlots {
                 GuidebookPlot.class,
                 SubnetPlots.class,
                 ChannelTests.class,
+                LevelEmitterTestPlots.class,
                 AnnihilationPlaneTests.class));
     }
 

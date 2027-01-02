@@ -42,6 +42,17 @@ public interface IStorageWatcherNode extends IGridNodeService {
     void updateWatcher(IStackWatcher newWatcher);
 
     /**
+     * Called when enabling a watch-all subscription. Return true to receive only the first changed key of each
+     * inventory publication and read the complete cached snapshot in that callback. Distinct publications may occur in
+     * the same tick. Explicit key subscriptions are unaffected.
+     *
+     * @return whether this node accepts batched notifications for this subscription
+     */
+    default boolean enableStorageBatching() {
+        return false;
+    }
+
+    /**
      * Called when a watched item changes amounts.
      * 
      * @param what   What has changed
