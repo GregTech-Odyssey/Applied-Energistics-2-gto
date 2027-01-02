@@ -209,7 +209,9 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
         }
         var it = map.iterator();
         while (it.hasNext()) {
-            if (it.next().getLongValue() == 0) {
+            var entry = it.next();
+            if (entry.getLongValue() == 0) {
+                discardFuzzyGroup(entry.getKey());
                 it.remove();
             }
         }
@@ -269,12 +271,19 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
         if (map == null) {
             return 0;
         }
-        // 显式删键后不一定还会查询，立即释放旧分组持有的变体，其他分组仍按需重建。
-        if (fuzzyMap != null && key != null) {
-            fuzzyMap.remove(key.getUid());
-        }
+        discardFuzzyGroup(key);
         fuzzyUpdate = true;
         return map.removeLong(key);
+    }
+
+    private void discardFuzzyGroup(AEKey key) {
+        // 删除后不一定还会查询，立即释放旧分组持有的变体，其他分组仍按需重建。
+        if (fuzzyMap != null && key != null) {
+            int uid = key.getUid();
+            if (uid != 0) {
+                fuzzyMap.remove(uid);
+            }
+        }
     }
 
     public void set(AEKey key, long amount) {
@@ -309,7 +318,10 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
             return;
         }
         map.clear();
-        fuzzyUpdate = true;
+        if (fuzzyMap != null) {
+            fuzzyMap.clear();
+        }
+        fuzzyUpdate = false;
     }
 
     public boolean isEmpty() {
