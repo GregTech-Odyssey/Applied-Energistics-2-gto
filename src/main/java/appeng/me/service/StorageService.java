@@ -422,16 +422,16 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     }
 
     @Override
+    public long getWatcherAmount(AEKey key) {
+        return cachedAvailableAmounts.getAmount(key);
+    }
+
+    @Override
     public KeyCounter getCachedInventory() {
         if (cachedStacksNeedUpdate) {
             updateCachedStacks();
         }
         return cachedAvailableStacks;
-    }
-
-    @Override
-    public long getWatcherAmount(AEKey key) {
-        return cachedAvailableAmounts.getAmount(key);
     }
 
     @Override

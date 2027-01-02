@@ -44,6 +44,14 @@ public interface IStorageService extends IGridService {
     MEStorage getInventory();
 
     /**
+     * The amount against which the next {@link IStorageWatcherNode} notification is compared. Services that batch
+     * notifications must override this as the inventory can change and return to this amount between notifications.
+     */
+    default long getWatcherAmount(AEKey key) {
+        return getCachedInventory().get(key);
+    }
+
+    /**
      * Returns the cached content of the network inventory. The cache is <strong>updated at most once per tick</strong>.
      * Changes to network inventory will not be reflected by the cache until the next tick.
      * <p/>
@@ -53,14 +61,6 @@ public interface IStorageService extends IGridService {
      * @return The cached stacks of this network. Does not return a copy. <strong>Do not modify!</strong>
      */
     KeyCounter getCachedInventory();
-
-    /**
-     * The amount against which the next {@link IStorageWatcherNode} notification is compared. Services that batch
-     * notifications must override this as the inventory can change and return to this amount between notifications.
-     */
-    default long getWatcherAmount(AEKey key) {
-        return getCachedInventory().get(key);
-    }
 
     /**
      * Adds a {@link IStorageProvider} that is not associated with a specific {@link appeng.api.networking.IGridNode }.
