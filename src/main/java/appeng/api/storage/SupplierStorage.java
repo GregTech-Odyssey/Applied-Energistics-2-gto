@@ -12,12 +12,14 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.stacks.KeyVisitor;
+import appeng.me.helpers.CellTransferSource;
+import appeng.me.storage.NetworkStorage;
 
 /**
  * Delegates all calls to a {@link MEStorage} returned by a supplier such that the underlying storage can change
  * dynamically. If the supplier returns a null value, this storage will appear empty and read-only.
  */
-public final class SupplierStorage implements MEStorage {
+public final class SupplierStorage implements CellTransferSource.ForwardingStorage {
     private final Supplier<@Nullable MEStorage> supplier;
 
     public SupplierStorage(Supplier<@Nullable MEStorage> supplier) {
@@ -51,13 +53,15 @@ public final class SupplierStorage implements MEStorage {
     @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
         var delegate = supplier.get();
-        return delegate == null ? 0 : delegate.insert(what, amount, mode, source);
+        return delegate == null || NetworkStorage.skipInfinite(delegate, source) ? 0
+                : delegate.insert(what, amount, mode, source);
     }
 
     @Override
     public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
         var delegate = supplier.get();
-        return delegate == null ? 0 : delegate.extract(what, amount, mode, source);
+        return delegate == null || NetworkStorage.skipInfinite(delegate, source) ? 0
+                : delegate.extract(what, amount, mode, source);
     }
 
     @Override
