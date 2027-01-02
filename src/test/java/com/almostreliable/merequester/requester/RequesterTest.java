@@ -75,6 +75,8 @@ class RequesterTest {
 
     @BeforeEach
     void setup() {
+        // 避开样板时间戳的默认值 0，否则每次规划都像是在样板变更的同一 Tick 启动。
+        TickHandler.INSTANCE.tickCounter = 1000;
         platform = mockStatic(Platform.class);
         platform.when(Platform::getRequestLimit).thenReturn(5);
         var storage = mock(IStorageService.class);
@@ -112,6 +114,7 @@ class RequesterTest {
             when(getMainNode().getNode()).thenReturn(node);
             when(getMainNode().isReady()).thenReturn(true);
             when(getMainNode().isActive()).thenReturn(true);
+            when(getMainNode().hasGridBooted()).thenReturn(true);
             when(getMainNode().getGrid()).thenReturn(grid);
             when(node.getGrid()).thenReturn(grid);
             when(getMainNode().ifPresent(org.mockito.ArgumentMatchers.<BiConsumer<IGrid, IGridNode>>any()))
@@ -379,6 +382,91 @@ class RequesterTest {
         when(host.getMainNode().isActive()).thenReturn(true);
         host.onMainNodeStateChanged(IGridNodeListener.State.CHANNEL);
         assertTrue(service.covered(key, 1));
+    }
+
+    private void repath(Host host, boolean activeAfterwards) {
+        // PathingService 在同一次服务端 Tick 末尾先后发出启动中和启动完成两次通知。
+        when(host.getMainNode().hasGridBooted()).thenReturn(false);
+        when(host.getMainNode().isActive()).thenReturn(false);
+        host.onMainNodeStateChanged(IGridNodeListener.State.GRID_BOOT);
+        when(host.getMainNode().hasGridBooted()).thenReturn(true);
+        when(host.getMainNode().isActive()).thenReturn(activeAfterwards);
+        host.onMainNodeStateChanged(IGridNodeListener.State.GRID_BOOT);
+    }
+
+    @Test
+    void repathKeepsCalculationsAndMissingHints() {
+        var host = new Host();
+        var ingredient = mock(AEKey.class, withSettings().useConstructor());
+        host.tick();
+        clearInvocations(ticks);
+        repath(host, true);
+        assertFalse(future.isCancelled());
+        assertTrue(service.covered(key, 1));
+        verifyNoInteractions(ticks);
+        finish(1, ingredient);
+        host.tick();
+        long revision = host.getRequests().revision();
+        repath(host, true);
+        host.tick();
+        assertEquals(1, calculations);
+        assertEquals(RequestStatus.MISSING, host.getRequests().get(0).getClientStatus());
+        assertEquals(revision, host.getRequests().revision());
+    }
+
+    @Test
+    void repathWithoutChannelCancelsCalculationUntilChannelReturns() {
+        var host = new Host();
+        host.tick();
+        repath(host, false);
+        assertTrue(future.isCancelled());
+        assertFalse(service.covered(key, 1));
+        clearInvocations(ticks);
+        repath(host, true);
+        verify(ticks).alertDevice(host.node);
+        host.tick();
+        assertEquals(2, calculations);
+    }
+
+    @Test
+    void deferredMissingRetryKeepsMissingStatus() {
+        var host = new Host();
+        var peer = new Host();
+        var ingredient = mock(AEKey.class, withSettings().useConstructor());
+        host.tick();
+        finish(1, ingredient);
+        host.tick();
+        TickHandler.INSTANCE.tickCounter += 600;
+        service.onServerStartTick();
+        for (int i = 0; i < 32; i++)
+            assertTrue(peer.tryStart(0));
+        long revision = host.getRequests().revision();
+        host.tick();
+        assertEquals(1, calculations);
+        assertEquals(RequestStatus.MISSING, host.getRequests().get(0).getClientStatus());
+        TickHandler.INSTANCE.tickCounter++;
+        service.onServerStartTick();
+        host.tick();
+        assertEquals(2, calculations);
+        assertEquals(revision, host.getRequests().revision());
+    }
+
+    @Test
+    void patternAddedLaterInStartTickRetriesMissingPlanWithoutTimeout() {
+        var host = new Host();
+        var ingredient = mock(AEKey.class, withSettings().useConstructor());
+        when(providers.getLastModifiedOnTick()).thenReturn(TickHandler.INSTANCE.getCurrentTick());
+        host.tick();
+        // 规划启动后同一 Tick 内新增的样板不会改变时间戳。
+        TickHandler.INSTANCE.tickCounter++;
+        finish(1, ingredient);
+        host.tick();
+        host.tick();
+        assertEquals(2, calculations);
+        finish(1, ingredient);
+        host.tick();
+        host.tick();
+        assertEquals(2, calculations);
     }
 
     @Test
