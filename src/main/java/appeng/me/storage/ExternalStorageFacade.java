@@ -606,9 +606,11 @@ public abstract class ExternalStorageFacade implements KeyTypedStorage {
                     && !(handler instanceof MEStorageItemHandler);
             AEKeyObjectMap<AEItemKey, IntArrayList> target = null;
             if (buildIndex) {
+                // A handler may reenter this listing. Keep the buffer private until the scan completes.
                 target = this.rebuildSlots;
+                this.rebuildSlots = null;
                 if (target == null) {
-                    target = this.rebuildSlots = new AEKeyObjectMap<>();
+                    target = new AEKeyObjectMap<>();
                 } else {
                     for (var it = target.reference2ObjectEntrySet().fastIterator(); it.hasNext();) {
                         it.next().getValue().clear();
