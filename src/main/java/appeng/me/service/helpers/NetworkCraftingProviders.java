@@ -233,16 +233,17 @@ public class NetworkCraftingProviders {
             for (var pattern : patterns) {
                 var primaryOutput = pattern.getPrimaryOutput();
 
-                methods.craftableItemsList.remove(primaryOutput.what(), 1);
-
                 methods.craftableItems.computeIfPresent(primaryOutput.what(), (key, patternsForKey) -> {
                     patternsForKey.patterns.remove(new PatternInfo(pattern, this));
                     if (patternsForKey.patterns.isEmpty()) {
                         if (!methods.emitableItems.containsKey(key)) {
                             methods.toggleCraftable(key, patterns.size());
                         }
+                        methods.craftableItemsList.remove(key);
                         return null;
                     }
+                    methods.craftableItemsList.remove(key, 1);
+                    patternsForKey.sortedPatterns = Collections.emptyList();
                     patternsForKey.needsSorting = true;
                     return patternsForKey;
                 });

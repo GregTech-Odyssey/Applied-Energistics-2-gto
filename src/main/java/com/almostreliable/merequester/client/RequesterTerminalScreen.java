@@ -160,10 +160,8 @@ public class RequesterTerminalScreen<T extends RequesterTerminalMenu> extends Ab
         reinitialize();
     }
 
-    @SuppressWarnings("SuspiciousMethodCalls")
     private void reinitialize() {
-        children().removeAll(renderables);
-        renderables.clear();
+        clearWidgets();
         init();
     }
 
