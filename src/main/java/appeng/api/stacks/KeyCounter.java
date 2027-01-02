@@ -53,10 +53,21 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
 
     private boolean fuzzyUpdate;
 
+    private final int initialCapacity;
+
     public KeyCounter() {
+        this(Hash.DEFAULT_INITIAL_SIZE);
+    }
+
+    /**
+     * A size hint for individual writes. Bulk copies can still size or clone their own map.
+     */
+    public KeyCounter(int expectedSize) {
+        initialCapacity = expectedSize > 0 ? expectedSize : Hash.DEFAULT_INITIAL_SIZE;
     }
 
     public KeyCounter(AEKeyLongMap<AEKey> map) {
+        this();
         this.map = map;
     }
 
@@ -225,7 +236,10 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
             return;
         }
         if (map == null) {
-            map = m.clone();
+            // A small snapshot should not inherit a much larger backing table from its source.
+            map = initialCapacity < Hash.DEFAULT_INITIAL_SIZE && m.size() < Hash.DEFAULT_INITIAL_SIZE
+                    ? new AEKeyLongMap<>(m)
+                    : m.clone();
         } else {
             map.addAll(m);
         }
@@ -249,7 +263,7 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
     public void add(AEKey key, long amount) {
         var map = this.map;
         if (map == null) {
-            this.map = map = new AEKeyLongMap<>();
+            this.map = map = new AEKeyLongMap<>(initialCapacity);
         }
         map.addTo(key, amount);
         fuzzyUpdate = true;
@@ -258,7 +272,7 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
     public void remove(AEKey key, long amount) {
         var map = this.map;
         if (map == null) {
-            this.map = map = new AEKeyLongMap<>();
+            this.map = map = new AEKeyLongMap<>(initialCapacity);
         }
         map.addTo(key, -amount);
         fuzzyUpdate = true;
@@ -276,7 +290,7 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
     public void set(AEKey key, long amount) {
         var map = this.map;
         if (map == null) {
-            this.map = map = new AEKeyLongMap<>();
+            this.map = map = new AEKeyLongMap<>(initialCapacity);
         }
         map.set(key, amount);
         fuzzyUpdate = true;
@@ -403,7 +417,8 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
     private AEKeyLongMap<AEKey> sized(int capacity) {
         var map = this.map;
         if (map == null) {
-            return this.map = new AEKeyLongMap<>(Math.max(capacity, Hash.DEFAULT_INITIAL_SIZE));
+            return this.map = new AEKeyLongMap<>(
+                    Math.max(capacity, Math.min(initialCapacity, Hash.DEFAULT_INITIAL_SIZE)));
         }
         map.ensureCapacity(capacity);
         return map;
@@ -442,7 +457,7 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
     public boolean visit(AEKey key, long amount) {
         var map = this.map;
         if (map == null) {
-            this.map = map = new AEKeyLongMap<>();
+            this.map = map = new AEKeyLongMap<>(initialCapacity);
         }
         map.insert(key, amount);
         fuzzyUpdate = true;
