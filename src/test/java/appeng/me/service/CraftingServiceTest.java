@@ -80,6 +80,56 @@ class CraftingServiceTest {
     }
 
     @Test
+    void refreshingLargerProviderAfterCancellationPreservesPendingChanges() {
+        watch(watcher);
+        var third = mock(AEKey.class, withSettings().useConstructor());
+        var small = provider(key);
+        var large = provider(third, other);
+        service.addNode(small, null);
+        service.addNode(large, null);
+        service.onServerEndTick(null);
+        clearInvocations(watcher);
+
+        nextTick();
+        service.refreshNodeCraftingProvider(small);
+        service.refreshNodeCraftingProvider(large);
+        service.onServerEndTick(null);
+        verifyNoInteractions(watcher);
+
+        nextTick();
+        service.removeNode(small);
+        service.removeNode(large);
+        service.onServerEndTick(null);
+        verify(watcher).onCraftableChange(key);
+        verify(watcher).onCraftableChange(other);
+        verify(watcher).onCraftableChange(third);
+        verifyNoMoreInteractions(watcher);
+    }
+
+    @Test
+    void duplicatePatternsAndEmitterOnOneProviderCountAsOneSource() {
+        watch(watcher);
+        var node = emitter(key);
+        var duplicate = pattern(key);
+        when(node.getService(ICraftingProvider.class).getAvailablePatterns()).thenReturn(List.of(duplicate, duplicate));
+        service.addNode(node, null);
+        service.onServerEndTick(null);
+        verify(watcher).onCraftableChange(key);
+        clearInvocations(watcher);
+
+        nextTick();
+        service.refreshNodeCraftingProvider(node);
+        service.onServerEndTick(null);
+        verifyNoInteractions(watcher);
+
+        nextTick();
+        service.removeNode(node);
+        service.onServerEndTick(null);
+        verify(watcher).onCraftableChange(key);
+        verifyNoMoreInteractions(watcher);
+    }
+
+    @Test
     void coalescesRefreshesAndSourceChangesBetweenProcessedTicks() {
         watch(watcher, key, other);
         var emitting = emitter(key);

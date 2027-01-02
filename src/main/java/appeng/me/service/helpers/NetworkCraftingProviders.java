@@ -49,6 +49,7 @@ public class NetworkCraftingProviders {
     private final Set<AEKey> emittableKeys = emitableItems.keySet();
     @Nullable
     private AEKeySet<AEKey> pendingCraftableChanges;
+    private int pendingCraftableCapacity;
 
     private long lastModifiedOnTick = TickHandler.INSTANCE.getCurrentTick();
 
@@ -106,8 +107,11 @@ public class NetworkCraftingProviders {
     // Only transitions of the union of pattern outputs and emitters count. Two transitions
     // before the next notification cancel out, including a provider being unmounted and remounted.
     private void toggleCraftable(AEKey key, int expected) {
-        if (pendingCraftableChanges == null) {
+        // A set sized for a smaller provider would shrink again as each refresh cancels out.
+        if (pendingCraftableChanges == null
+                || expected > pendingCraftableCapacity && pendingCraftableChanges.isEmpty()) {
             pendingCraftableChanges = new AEKeySet<>(expected);
+            pendingCraftableCapacity = expected;
         }
         if (!pendingCraftableChanges.add(key)) {
             pendingCraftableChanges.remove(key);
@@ -124,6 +128,7 @@ public class NetworkCraftingProviders {
         }
         var changes = pendingCraftableChanges;
         pendingCraftableChanges = null;
+        pendingCraftableCapacity = 0;
         return changes;
     }
 
