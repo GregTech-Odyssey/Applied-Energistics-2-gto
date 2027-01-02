@@ -54,6 +54,21 @@ public interface IStorageService extends IGridService {
     KeyCounter getCachedInventory();
 
     /**
+     * Sum cached stack amounts in iteration order, stopping at the first sum strictly above the limit. Blank level
+     * emitters persist this partial sum, so it must not be replaced with a capped or full total.
+     */
+    default long getCachedAmountUntilAbove(long limit) {
+        long amount = 0;
+        for (var entry : getCachedInventory()) {
+            amount += entry.getLongValue();
+            if (amount > limit) {
+                break;
+            }
+        }
+        return amount;
+    }
+
+    /**
      * Adds a {@link IStorageProvider} that is not associated with a specific {@link appeng.api.networking.IGridNode }.
      * This is for adding storage provided by {@link IGridService}s for examples.
      * <p/>

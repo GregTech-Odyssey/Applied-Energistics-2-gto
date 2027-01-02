@@ -142,6 +142,40 @@ public final class KeyCounter implements Iterable<Reference2LongMap.Entry<AEKey>
         return Collections.emptySet();
     }
 
+    /**
+     * Same order and strict stopping rule as summing {@link #findFuzzyValue} for a level emitter. Avoid creating a
+     * singleton collection and iterator for the common case of a single stored variant.
+     */
+    public long getFuzzyAmountUntilAbove(AEKey key, FuzzyMode fuzzy, long limit) {
+        if (map == null) {
+            return 0;
+        }
+        int uid = key.getUid();
+        if (uid == 0) {
+            long value = map.getAmount(key);
+            return value == Long.MIN_VALUE ? 0 : value;
+        }
+        if (fuzzyUpdate || fuzzyMap == null) {
+            buildFuzzyMap();
+        }
+        var variants = fuzzyMap.get(uid);
+        if (variants == null) {
+            return 0;
+        }
+        if (variants instanceof VariantCounter.Single single) {
+            return single.containsFuzzy(key, fuzzy) ? single.getLongValue() : 0;
+        }
+        long amount = 0;
+        var amounts = variants.findFuzzyValue(key, fuzzy).iterator();
+        while (amounts.hasNext()) {
+            amount += amounts.nextLong();
+            if (amount > limit) {
+                break;
+            }
+        }
+        return amount;
+    }
+
     public LongCollection findFuzzyValue(AEKey key, FuzzyMode fuzzy) {
         if (map != null) {
             var uid = key.getUid();
