@@ -150,12 +150,12 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     private void updateCachedStacks() {
         cachedStacksNeedUpdate = false;
         hasPartialSum = false;
+        // A callback may refresh the inventory while changes are being published. The remaining changes then come from
+        // the new snapshot, so batched watchers have to read it again.
+        firstChange = true;
         refreshDepth++;
-        try {
-            refreshCachedStacks();
-        } finally {
-            refreshDepth--;
-        }
+        refreshCachedStacks();
+        refreshDepth--;
     }
 
     private void refreshCachedStacks() {
@@ -312,9 +312,9 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
     }
 
     private void watcherUpdate() {
-        firstChange = true;
         if (!fullWatcherUpdate) {
-            for (var what : pendingWatcherKeys) {
+            // A callback may rebuild the inventory and clear this set. The next publication then compares everything.
+            pendingWatcherKeys.forEach(what -> {
                 var newAmount = cachedAvailableStacks.get(what);
                 if (newAmount != cachedAvailableAmounts.getAmount(what)) {
                     postWatcherUpdate(what, newAmount);
@@ -324,7 +324,7 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
                         cachedAvailableAmounts.set(what, newAmount);
                     }
                 }
-            }
+            });
             pendingWatcherKeys.clear();
             return;
         }
@@ -378,10 +378,8 @@ public class StorageService implements Runnable, IStorageService, IGridServicePr
         @Override
         public void setWatchAll(boolean watchAll, StackWatcher<IStorageWatcherNode> watcher) {
             super.setWatchAll(watchAll, watcher);
-            if (watchAll) {
-                if (!watcher.getHost().enableStorageBatching()) {
-                    everyChange.add(watcher);
-                }
+            if (watchAll && !watcher.getHost().enableStorageBatching()) {
+                everyChange.add(watcher);
             } else {
                 everyChange.remove(watcher);
             }

@@ -200,6 +200,51 @@ class StorageWatcherTest {
     }
 
     @Test
+    void refreshDuringFullPublicationReachesBatchedWatchers() {
+        refreshDuringPublication(false);
+    }
+
+    @Test
+    void refreshDuringIncrementalPublicationReachesBatchedWatchers() {
+        refreshDuringPublication(true);
+    }
+
+    private void refreshDuringPublication(boolean incremental) {
+        var snapshot = mock(IStorageWatcherNode.class);
+        when(snapshot.enableStorageBatching()).thenReturn(true);
+        var amounts = new ArrayList<Long>();
+        doAnswer(call -> {
+            amounts.add(storage.getCachedAmountUntilAbove(Long.MAX_VALUE));
+            return null;
+        }).when(snapshot).onStackChange(any(), anyLong());
+        attach(mock(IGridNode.class), snapshot).setWatchAll(true);
+        if (incremental) {
+            publish();
+        }
+
+        var unseen = new ArrayList<AEKey>(List.of(a, b, new AEFluidKey(b.fluid, null)));
+        for (var key : unseen) {
+            content.set(key, 1);
+        }
+        var exact = mock(IStorageWatcherNode.class);
+        var watcher = attach(mock(IGridNode.class), exact);
+        unseen.forEach(watcher::add);
+        doAnswer(call -> {
+            unseen.remove(call.<AEKey>getArgument(0));
+            if (unseen.size() == 1 && content.get(unseen.get(0)) == 1) {
+                // The last key is published from the refreshed snapshot, so no later diff can report it again.
+                content.set(unseen.get(0), 1000);
+                storage.invalidateCache();
+                storage.getCachedInventory();
+            }
+            return null;
+        }).when(exact).onStackChange(any(), anyLong());
+        publish();
+        publish();
+        assertEquals(1002, amounts.get(amounts.size() - 1));
+    }
+
+    @Test
     void partialSumKeepsStrictStopAndInvalidatesOnRefresh() {
         attach(mock(IGridNode.class), mock(IStorageWatcherNode.class)).setWatchAll(true);
         content.set(a, 7);
