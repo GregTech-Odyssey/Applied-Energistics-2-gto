@@ -11,17 +11,21 @@ import appeng.api.networking.crafting.CraftingSubmitErrorCode;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.crafting.UnsuitableCpus;
 import appeng.api.networking.ticking.TickRateModulation;
+import appeng.hooks.ticking.TickHandler;
 
 public final class PlanState implements StatusState {
 
     private final long batch;
     private final long patterns;
+    private final boolean startedOnProviderChange;
     private final boolean retryMissing;
     private final Future<? extends ICraftingPlan> future;
 
     PlanState(Future<? extends ICraftingPlan> future, long batch, long patterns, boolean retryMissing) {
         this.retryMissing = retryMissing;
         this.patterns = patterns;
+        // Changes later in the same tick cannot be distinguished by the provider timestamp.
+        this.startedOnProviderChange = patterns == TickHandler.INSTANCE.getCurrentTick();
         this.batch = batch;
         this.future = future;
     }
@@ -56,12 +60,17 @@ public final class PlanState implements StatusState {
             }
             if (!storage.stillNeeded(index))
                 return IDLE;
-            if (crafting.getCraftingProviders().getLastModifiedOnTick() != patterns) {
+            if (startedOnProviderChange || crafting.getCraftingProviders().getLastModifiedOnTick() != patterns) {
                 if (!crafting.isCraftable(output.what()) && !crafting.canEmitFor(output.what()))
                     return MissingState.NO_PATTERN;
                 // A replacement pattern can leave the same output craftable but invalidate a step of the plan.
                 for (var pattern : plan.patternTimes().keySet()) {
                     if (!crafting.getCraftingFor(pattern.getPrimaryOutput().what()).contains(pattern))
+                        return IDLE;
+                }
+                // The CPU would otherwise keep waiting for inputs that the grid no longer emits.
+                for (var input : plan.emittedItems()) {
+                    if (input.getLongValue() > 0 && !crafting.canEmitFor(input.getKey()))
                         return IDLE;
                 }
             }

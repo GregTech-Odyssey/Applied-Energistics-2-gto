@@ -23,6 +23,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 
+import it.unimi.dsi.fastutil.objects.Object2LongMaps;
+
 import appeng.api.config.Actionable;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
@@ -37,6 +39,7 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
+import appeng.crafting.CraftingPlan;
 import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.hooks.ticking.TickHandler;
 import appeng.me.service.helpers.NetworkCraftingProviders;
@@ -132,15 +135,11 @@ class RequesterTest {
     }
 
     private void finish(long amount, AEKey missing) {
-        var plan = mock(ICraftingPlan.class);
-        when(plan.finalOutput()).thenReturn(new GenericStack(key, amount));
-        if (missing != null) {
-            var ingredients = new KeyCounter();
+        var ingredients = new KeyCounter();
+        if (missing != null)
             ingredients.set(missing, 1);
-            when(plan.missingItems()).thenReturn(ingredients);
-            when(plan.simulation()).thenReturn(true);
-        }
-        assertTrue(future.complete(plan));
+        assertTrue(future.complete(new CraftingPlan(new GenericStack(key, amount), 1, missing != null, false,
+                KeyCounter.EMPTY, KeyCounter.EMPTY, ingredients, Object2LongMaps.emptyMap())));
     }
 
     @Test
@@ -350,6 +349,80 @@ class RequesterTest {
         host.tick();
         verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
         assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void sameTickPatternRemovalCannotSubmitStalePlan() {
+        var host = new Host();
+        // Multiple changes in the tick the calculation started share the same provider timestamp.
+        when(providers.getLastModifiedOnTick()).thenReturn(TickHandler.INSTANCE.getCurrentTick());
+        host.tick();
+        when(crafting.isCraftable(key)).thenReturn(false);
+        TickHandler.INSTANCE.tickCounter++;
+        finish(1, null);
+        host.tick();
+        verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
+        assertFalse(service.covered(key, 1));
+    }
+
+    @Test
+    void removedEmitterCannotLeaveCpuWaitingForAnUnavailableInput() {
+        var host = new Host();
+        var input = mock(AEKey.class, withSettings().useConstructor());
+        var emitted = new KeyCounter();
+        emitted.set(input, 1);
+        when(crafting.canEmitFor(input)).thenReturn(true);
+        host.tick();
+        var plan = new CraftingPlan(new GenericStack(key, 1), 1, false, false,
+                KeyCounter.EMPTY, emitted, KeyCounter.EMPTY, Object2LongMaps.emptyMap());
+        assertTrue(future.complete(plan));
+        when(providers.getLastModifiedOnTick()).thenReturn(2L);
+        when(crafting.canEmitFor(input)).thenReturn(false);
+        host.tick();
+        verify(crafting, never()).submitJob(any(), any(), any(), anyBoolean(), any());
+        assertFalse(service.covered(key, 1));
+        host.tick();
+        assertEquals(2, calculations);
+        when(providers.getLastModifiedOnTick()).thenReturn(3L);
+        when(crafting.canEmitFor(input)).thenReturn(true);
+        assertTrue(future.complete(plan));
+        host.tick();
+        assertEquals(RequestStatus.LINK, host.getRequests().get(0).getClientStatus());
+    }
+
+    @Test
+    void lateEditsCannotReassignRunningJobOrBlockedExport() {
+        var host = new Host();
+        var requests = host.getRequests();
+        var other = mock(AEKey.class, withSettings().useConstructor());
+        host.tick();
+        finish(1, null);
+        host.tick();
+        var request = requests.get(0);
+        request.updateState(false);
+        assertFalse(request.getState());
+        assertEquals(0, requests.insert(0, other, 2, Actionable.SIMULATE));
+        assertEquals(0, requests.insert(0, other, 2, Actionable.MODULATE));
+        requests.setStack(0, new GenericStack(other, 2));
+        request.updateAmount(3);
+        request.updateBatch(4);
+        assertSame(key, request.getKey());
+        assertEquals(1, request.getAmount());
+        assertEquals(1, request.getBatch());
+        service.removeNode(host.node);
+        service.addNode(host.node, null);
+        assertTrue(service.covered(key, 1));
+        assertFalse(service.covered(other, 1));
+        host.insertCraftedItems(link, key, 1, Actionable.MODULATE);
+        when(link.isDone()).thenReturn(true);
+        host.tick();
+        assertEquals(RequestStatus.EXPORT, request.getClientStatus());
+        requests.setStack(0, null);
+        assertSame(key, request.getKey());
+        when(inventory.insert(eq(key), eq(1L), eq(Actionable.MODULATE), any())).thenReturn(1L);
+        host.tick();
+        requests.setStack(0, null);
+        assertNull(request.getKey());
     }
 
     @Test

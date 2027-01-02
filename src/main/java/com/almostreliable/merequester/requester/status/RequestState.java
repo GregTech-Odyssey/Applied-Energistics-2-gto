@@ -23,6 +23,7 @@ public class RequestState implements StatusState {
         if (!owner.tryStart(index))
             return IDLE;
 
+        long patterns = crafting.getCraftingProviders().getLastModifiedOnTick();
         var future = crafting.beginCraftingCalculation(
                 owner.getLevel(),
                 owner::getActionSource,
@@ -31,7 +32,7 @@ public class RequestState implements StatusState {
                 CalculationStrategy.CRAFT_LESS);
 
         owner.getStorageManager().reserve(index, key, amountToCraft);
-        return new PlanState(future, amountToCraft, crafting.getCraftingProviders().getLastModifiedOnTick(),
+        return new PlanState(future, amountToCraft, patterns,
                 owner.getRequests().get(index).getClientStatus() == RequestStatus.MISSING);
     }
 

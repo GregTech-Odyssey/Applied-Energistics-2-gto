@@ -164,12 +164,16 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
         saveChanges();
     }
 
+    boolean isRequestLocked(int slot) {
+        return requestStatus[slot].type().locksRequest();
+    }
+
     private void resetCalculation(int slot) {
         if (requestStatus[slot] instanceof PlanState plan) {
             plan.cancel();
             storageManager.release(slot);
         }
-        if (!requestStatus[slot].type().locksRequest())
+        if (!isRequestLocked(slot))
             requestStatus[slot] = StatusState.IDLE;
     }
 

@@ -107,7 +107,13 @@ public class Requests implements GenericInternalInventory, InternalInventory, Ta
 
     @Override
     public void setStack(int index, @Nullable GenericStack stack) {
-        get(index).updateKey(stack);
+        if (!isLocked(index))
+            get(index).updateKey(stack);
+    }
+
+    private boolean isLocked(int index) {
+        // A menu edit can arrive after the server has already submitted the job.
+        return host instanceof RequesterBlockEntity requester && requester.isRequestLocked(index);
     }
 
     @Override
@@ -127,6 +133,8 @@ public class Requests implements GenericInternalInventory, InternalInventory, Ta
 
     @Override
     public long insert(int index, AEKey key, long amount, Actionable mode) {
+        if (isLocked(index))
+            return 0;
         if (mode == Actionable.SIMULATE)
             return amount;
         if (host == null || host.isClientSide()) {
@@ -333,6 +341,8 @@ public class Requests implements GenericInternalInventory, InternalInventory, Ta
         }
 
         public void updateAmount(long amount) {
+            if (isLocked(index))
+                return;
             if (key == null || amount <= 0) {
                 resetSlot();
                 return;
@@ -344,7 +354,7 @@ public class Requests implements GenericInternalInventory, InternalInventory, Ta
         }
 
         public void updateBatch(long batch) {
-            if (key == null)
+            if (key == null || isLocked(index))
                 return;
             var oldBatch = this.batch;
             this.batch = Math.max(1L, batch);
