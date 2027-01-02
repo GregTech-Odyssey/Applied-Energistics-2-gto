@@ -229,6 +229,10 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
         }
 
         if (!tt.sleeping) {
+            // An earlier alert already scheduled this device for the earliest possible tick.
+            if (tt.getCurrentRate() == 1) {
+                return true;
+            }
             removeFromQueue(node, tt);
         }
         tt.setTickOnNextTick();

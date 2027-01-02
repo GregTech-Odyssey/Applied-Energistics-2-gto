@@ -86,6 +86,28 @@ class TickManagerServiceTest {
     }
 
     @Test
+    void repeatedPeerAlertsRunOnceInTheCurrentTickWithoutRequeuing() {
+        add(new TickingRequest(1, 1, false, true));
+        var peer = mock(IGridNode.class);
+        when(peer.getService(IGridTickable.class)).thenReturn(tickable);
+        when(tickable.getTickingRequest(peer)).thenReturn(new TickingRequest(5, 10, false, true));
+        service.addNode(peer, null);
+        when(tickable.tickingRequest(node, 1)).thenAnswer(invocation -> {
+            assertTrue(service.alertDevice(peer));
+            clearInvocations(peer);
+            assertTrue(service.alertDevice(peer));
+            verify(peer, never()).getLevel();
+            return TickRateModulation.SLEEP;
+        });
+        when(tickable.tickingRequest(peer, 1)).thenReturn(TickRateModulation.SLEEP);
+
+        tick();
+        verify(tickable).tickingRequest(peer, 1);
+        assertTrue(service.getStatus(peer).sleeping());
+        assertFalse(service.getStatus(peer).queued());
+    }
+
+    @Test
     void callbackCanRemoveItselfButCannotOverrideItsOwnResult() {
         add(new TickingRequest(1, 1, false, true));
         when(tickable.tickingRequest(node, 1)).thenAnswer(invocation -> {
