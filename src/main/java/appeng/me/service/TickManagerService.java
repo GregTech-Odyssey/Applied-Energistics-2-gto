@@ -18,13 +18,11 @@
 
 package appeng.me.service;
 
-import java.util.LongSummaryStatistics;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.concurrent.TimeUnit;
 
 import com.google.common.base.Stopwatch;
-import com.google.common.collect.Iterators;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -41,6 +39,7 @@ import appeng.api.networking.IGridServiceProvider;
 import appeng.api.networking.ticking.IGridTickable;
 import appeng.api.networking.ticking.ITickManager;
 import appeng.api.networking.ticking.TickRateModulation;
+import appeng.api.networking.ticking.TickingRequest;
 import appeng.me.GridNode;
 import appeng.me.service.helpers.TickTracker;
 
@@ -51,17 +50,45 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
     private static final int TICK_RATE_SPEED_UP_FACTOR = 2;
     private static final int TICK_RATE_SLOW_DOWN_FACTOR = 1;
 
-    private final Reference2ReferenceOpenHashMap<IGridNode, TickTracker> alertable = new Reference2ReferenceOpenHashMap<>();
-    private final Reference2ReferenceOpenHashMap<IGridNode, TickTracker> sleeping = new Reference2ReferenceOpenHashMap<>();
-    private final Reference2ReferenceOpenHashMap<IGridNode, TickTracker> awake = new Reference2ReferenceOpenHashMap<>();
-    private final Reference2ReferenceOpenHashMap<Level, PriorityQueue<TickTracker>> upcomingTicks = new Reference2ReferenceOpenHashMap<>();
+    // 每次注册对应一个实例。休眠只改变调度状态，不再跨表迁移节点。
+    private static final class Device extends TickTracker {
+        private boolean sleeping;
+        private boolean removed;
 
-    private PriorityQueue<TickTracker> currentlyTickingQueue = null;
+        private Device(TickingRequest request, IGridNode node, IGridTickable tickable, long currentTick) {
+            super(request, node, tickable, currentTick);
+            sleeping = request.isSleeping();
+        }
+
+        private long averageTime() {
+            var stats = getRecordedStatistics();
+            return stats == null ? 0 : (long) stats.getAverage();
+        }
+
+        private long overallTime() {
+            var stats = getRecordedStatistics();
+            return stats == null ? 0 : stats.getSum();
+        }
+
+        private long maximumTime() {
+            var stats = getRecordedStatistics();
+            return stats == null ? Long.MIN_VALUE : stats.getMax();
+        }
+    }
+
+    // 活跃和休眠节点共用一个表，降低负载因子以减少未命中的探测次数。
+    private final Reference2ReferenceOpenHashMap<IGridNode, Device> devices = new Reference2ReferenceOpenHashMap<>(8,
+            0.4f);
+    private final Reference2ReferenceOpenHashMap<Level, PriorityQueue<Device>> upcomingTicks = new Reference2ReferenceOpenHashMap<>();
+
+    private PriorityQueue<Device> currentlyTickingQueue = null;
 
     private long currentTick = 0;
     private final Stopwatch stopWatch = Stopwatch.createUnstarted();
+    // 只有本服务的监控路径会写入样本。关闭监控后仍需读取历史，不能直接看全局开关。
+    private boolean hasRecordedTimes;
     @Nullable
-    private IGridNode currentlyTicking;
+    private Device currentlyTicking;
 
     public TickManagerService() {
     }
@@ -111,8 +138,8 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
         }
     }
 
-    private void tickQueue(PriorityQueue<TickTracker> queue) {
-        TickTracker tt;
+    private void tickQueue(PriorityQueue<Device> queue) {
+        Device tt;
 
         while (!queue.isEmpty()) {
             // Peek and stop once it reaches a TickTracker running at a later tick
@@ -125,7 +152,7 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
                 throw new IllegalStateException();
             }
             var diff = (int) (this.currentTick - tt.getLastTick());
-            currentlyTicking = tt.getNode();
+            currentlyTicking = tt;
             TickRateModulation mod;
             try {
                 mod = this.unsafeTickingRequest(tt, diff);
@@ -133,7 +160,11 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
                 currentlyTicking = null;
             }
 
-            // Update the last time this node was ticked
+            // 回调中节点可能离网再入网。旧回调不能让新注册休眠，也不能重新入队。
+            if (tt.removed) {
+                continue;
+            }
+
             tt.setLastTick(this.currentTick);
 
             var newRate = switch (mod) {
@@ -146,28 +177,24 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
             // This will clamp to the min,max range
             tt.setCurrentRate(newRate);
 
+            // poll 已经移除了当前设备，休眠时无需再查队列。
             if (mod == TickRateModulation.SLEEP) {
-                sleepDevice(tt.getNode());
+                tt.sleeping = true;
             } else {
-                // Note that the node _may_ have been removed entirely from the grid in its own tick
-                if (this.awake.containsKey(tt.getNode())) {
-                    // Queue already known, no need to use addToQueue() to resolve it again.
-                    queue.add(tt);
-                }
+                queue.add(tt);
             }
         }
     }
 
     @Override
     public void removeNode(IGridNode gridNode) {
-        var tickable = gridNode.getService(IGridTickable.class);
-        if (tickable != null) {
-            this.alertable.remove(gridNode);
-            this.sleeping.remove(gridNode);
-
-            // Also remove the tracker from the queue to not tick it again.
-            var tt = this.awake.remove(gridNode);
-            this.removeFromQueue(gridNode, tt);
+        var tt = devices.remove(gridNode);
+        if (tt == null) {
+            return;
+        }
+        tt.removed = true;
+        if (!tt.sleeping && currentlyTicking != tt) {
+            removeFromQueue(gridNode, tt);
         }
     }
 
@@ -175,96 +202,66 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
     public void addNode(IGridNode gridNode, @Nullable CompoundTag savedData) {
         var tickable = gridNode.getService(IGridTickable.class);
         if (tickable != null) {
-            var tr = tickable.getTickingRequest(gridNode);
-
-            Objects.requireNonNull(tr);
-
-            var tt = new TickTracker(tr, gridNode, tickable, this.currentTick);
-
-            if (tr.canBeAlerted()) {
-                this.alertable.put(gridNode, tt);
-            }
-
-            if (tr.isSleeping()) {
-                this.sleeping.put(gridNode, tt);
-            } else {
-                this.awake.put(gridNode, tt);
-                this.addToQueue(gridNode, tt);
+            var request = Objects.requireNonNull(tickable.getTickingRequest(gridNode));
+            var tt = new Device(request, gridNode, tickable, currentTick);
+            devices.put(gridNode, tt);
+            if (!tt.sleeping) {
+                addToQueue(gridNode, tt);
             }
         }
     }
 
+    @Nullable
+    private Device getSchedulableDevice(IGridNode node) {
+        // 只阻止当前回调重复调度自身。同一节点重新入网后，新注册的设备可以立即唤醒。
+        var device = devices.get(Objects.requireNonNull(node));
+        return device == currentlyTicking ? null : device;
+    }
+
     @Override
     public boolean alertDevice(IGridNode node) {
-        Objects.requireNonNull(node);
-
-        // Avoid corrupting the tick queue if the node is already ticking at this time
-        // The result of its ticking method will take precedence over this call
-        if (node == currentlyTicking) {
-            return false;
-        }
-
-        var tt = this.alertable.get(node);
+        var tt = getSchedulableDevice(node);
         if (tt == null) {
-            if (this.sleeping.containsKey(node) || this.awake.containsKey(node)) {
-                throw new IllegalArgumentException("Trying to alert a node that isn't alertable");
-            }
             return false;
         }
+        if (!tt.getRequest().canBeAlerted()) {
+            throw new IllegalArgumentException("Trying to alert a node that isn't alertable");
+        }
 
-        // set to awake, this is for sanity.
-        this.sleeping.remove(node);
-        this.awake.put(node, tt);
-
-        // configure sort.
+        if (!tt.sleeping) {
+            // An earlier alert already scheduled this device for the earliest possible tick.
+            if (tt.getCurrentRate() == 1) {
+                return true;
+            }
+            removeFromQueue(node, tt);
+        }
         tt.setTickOnNextTick();
-
-        // prevent dupes and tick build up.
-        this.updateQueuePosition(node, tt);
-
+        tt.sleeping = false;
+        addToQueue(node, tt);
         return true;
     }
 
     @Override
     public boolean sleepDevice(IGridNode node) {
-        Objects.requireNonNull(node);
-
-        // Avoid corrupting the tick queue if the node is already ticking at this time
-        // The result of its ticking method will take precedence over this call
-        if (node == currentlyTicking) {
+        var tt = getSchedulableDevice(node);
+        if (tt == null || tt.sleeping) {
             return false;
         }
-
-        var tracker = awake.remove(node);
-        if (tracker != null) {
-            tracker.setCurrentRate(tracker.getRequest().maxTickRate());
-            sleeping.put(node, tracker);
-            removeFromQueue(node, tracker);
-            return true;
-        }
-
-        return false;
+        removeFromQueue(node, tt);
+        tt.setCurrentRate(tt.getRequest().maxTickRate());
+        tt.sleeping = true;
+        return true;
     }
 
     @Override
     public boolean wakeDevice(IGridNode node) {
-        Objects.requireNonNull(node);
-
-        // Avoid corrupting the tick queue if the node is already ticking at this time
-        // The result of its ticking method will take precedence over this call
-        if (node == currentlyTicking) {
+        var tt = getSchedulableDevice(node);
+        if (tt == null || !tt.sleeping) {
             return false;
         }
-
-        final TickTracker tt = this.sleeping.remove(node);
-        if (tt != null) {
-            this.awake.put(node, tt);
-            this.updateQueuePosition(node, tt);
-
-            return true;
-        }
-
-        return false;
+        tt.sleeping = false;
+        addToQueue(node, tt);
+        return true;
     }
 
     /**
@@ -275,12 +272,11 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
      * @return average time spent ticking this node in nanoseconds, or 0 for an unknown node
      */
     public long getAverageTime(IGridNode node) {
-        var stats = this.getStatistics(node);
-        if (stats == null) {
+        if (!hasRecordedTimes) {
             return 0;
         }
-
-        return (long) stats.getAverage();
+        var tt = devices.get(node);
+        return tt == null ? 0 : tt.averageTime();
     }
 
     /**
@@ -289,12 +285,11 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
      * @return 0 if the node isn't ticking or doesn't belong to this grid.
      */
     public long getOverallTime(IGridNode node) {
-        var stats = this.getStatistics(node);
-        if (stats == null) {
+        if (!hasRecordedTimes) {
             return 0;
         }
-
-        return stats.getSum();
+        var tt = devices.get(node);
+        return tt == null ? 0 : tt.overallTime();
     }
 
     /**
@@ -304,33 +299,15 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
      * @return maximum time or 0 for an unknown node
      */
     public long getMaximumTime(IGridNode node) {
-        var stats = this.getStatistics(node);
-        if (stats == null) {
-            return 0;
-        }
-
-        return stats.getMax();
+        var tt = devices.get(node);
+        return tt == null ? 0 : tt.maximumTime();
     }
 
-    private LongSummaryStatistics getStatistics(IGridNode node) {
-        TickTracker tt = this.awake.get(node);
-
-        if (tt == null) {
-            tt = this.sleeping.get(node);
-        }
-
-        if (tt == null) {
-            return null;
-        }
-
-        return tt.getStatistics();
-    }
-
-    private void addToQueue(IGridNode node, TickTracker tt) {
+    private void addToQueue(IGridNode node, Device tt) {
         this.upcomingTicks.computeIfAbsent(node.getLevel(), (key) -> new PriorityQueue<>()).add(tt);
     }
 
-    private void removeFromQueue(IGridNode node, TickTracker tt) {
+    private void removeFromQueue(IGridNode node, Device tt) {
         var level = node.getLevel();
         var queue = upcomingTicks.get(level);
         if (queue == null) {
@@ -343,11 +320,6 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
         if (currentlyTickingQueue != queue && queue.isEmpty()) {
             this.upcomingTicks.remove(level);
         }
-    }
-
-    private void updateQueuePosition(IGridNode node, TickTracker tt) {
-        this.removeFromQueue(node, tt);
-        this.addToQueue(node, tt);
     }
 
     /**
@@ -369,6 +341,7 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
             stopWatch.stop();
             var elapsedTime = stopWatch.elapsed(TimeUnit.NANOSECONDS);
             tt.getStatistics().accept(elapsedTime);
+            hasRecordedTimes = true;
 
             return mod;
         } catch (Throwable t) {
@@ -384,35 +357,17 @@ public class TickManagerService implements ITickManager, IGridServiceProvider {
      * This method is slow and only for debugging purposes.
      */
     public NodeStatus getStatus(IGridNode node) {
-        var sleepingTracker = sleeping.get(node);
-        var awakeTracker = awake.get(node);
-        var alertableTracker = alertable.get(node);
-
-        // Also check if the node is _really_ queued for ticking. If it's awake
-        // and not queued, this indicates a bug.
-        boolean isQueued = false;
-        var tickQueue = upcomingTicks.get(node.getLevel());
-        if (awakeTracker != null && tickQueue != null) {
-            isQueued = Iterators.contains(tickQueue.iterator(), awakeTracker);
-        }
-
-        // Get the tick-request stats
-        var tracker = awakeTracker;
-        if (tracker == null) {
-            tracker = alertableTracker;
-        }
-        if (tracker == null) {
-            tracker = sleepingTracker;
-        }
-        var currentRate = tracker != null ? tracker.getCurrentRate() : 0;
-        var lastTick = tracker != null ? tracker.getLastTick() : 0;
+        var tt = devices.get(node);
+        var awake = tt != null && !tt.sleeping;
+        var queue = upcomingTicks.get(node.getLevel());
+        boolean queued = awake && queue != null && queue.contains(tt);
         return new NodeStatus(
-                alertableTracker != null,
-                sleepingTracker != null,
-                awakeTracker != null,
-                isQueued,
-                currentRate,
-                currentTick - lastTick);
+                tt != null && tt.getRequest().canBeAlerted(),
+                tt != null && tt.sleeping,
+                awake,
+                queued,
+                tt != null ? tt.getCurrentRate() : 0,
+                currentTick - (tt != null ? tt.getLastTick() : 0));
     }
 
     public record NodeStatus(

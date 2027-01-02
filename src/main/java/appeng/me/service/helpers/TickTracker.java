@@ -20,6 +20,8 @@ package appeng.me.service.helpers;
 
 import java.util.LongSummaryStatistics;
 
+import org.jetbrains.annotations.Nullable;
+
 import net.minecraft.CrashReportCategory;
 import net.minecraft.util.Mth;
 
@@ -32,7 +34,8 @@ public class TickTracker implements Comparable<TickTracker> {
     private final TickingRequest request;
     private final IGridTickable gt;
     private final IGridNode node;
-    private final LongSummaryStatistics statistics;
+    @Nullable
+    private LongSummaryStatistics statistics;
 
     private long lastTick;
     private int currentRate;
@@ -43,7 +46,6 @@ public class TickTracker implements Comparable<TickTracker> {
         this.node = node;
         this.setCurrentRate(req.initialTickRate());
         this.setLastTick(currentTick);
-        this.statistics = new LongSummaryStatistics();
     }
 
     @Override
@@ -113,6 +115,15 @@ public class TickTracker implements Comparable<TickTracker> {
     }
 
     public LongSummaryStatistics getStatistics() {
+        if (statistics == null) {
+            statistics = new LongSummaryStatistics();
+        }
+        return statistics;
+    }
+
+    // 未开启监控的节点不需要分配统计对象，查询也不应触发分配。
+    @Nullable
+    protected final LongSummaryStatistics getRecordedStatistics() {
         return statistics;
     }
 }
