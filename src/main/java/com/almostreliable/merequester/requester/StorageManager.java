@@ -117,8 +117,6 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
 
     void detach() {
         stackWatcher = null;
-        for (int i = 0; i < storages.length; i++)
-            release(i);
     }
 
     @Override
@@ -207,6 +205,7 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
 
         // serialization IDs
         private static final String KEY_ID = "key";
+        private static final String TOTAL_AMOUNT_ID = "total_amount";
         private static final String BUFFER_AMOUNT_ID = "buffer_amount";
         private static final String PENDING_AMOUNT_ID = "pending_amount";
         private static final String KNOWN_AMOUNT_ID = "known_amount";
@@ -227,7 +226,7 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
             if (key != null)
                 tag.put(KEY_ID, key.toTagGeneric());
             if (totalAmount > 0)
-                tag.putLong("total_amount", totalAmount);
+                tag.putLong(TOTAL_AMOUNT_ID, totalAmount);
             tag.putLong(BUFFER_AMOUNT_ID, bufferAmount);
             tag.putLong(PENDING_AMOUNT_ID, pendingAmount);
             tag.putLong(KNOWN_AMOUNT_ID, knownAmount);
@@ -237,7 +236,7 @@ public class StorageManager implements IStorageWatcherNode, TagSerializable<Comp
         @Override
         public void deserialize(CompoundTag tag) {
             key = tag.contains(KEY_ID) ? AEKey.fromTagGeneric(tag.getCompound(KEY_ID)) : null;
-            totalAmount = tag.getLong("total_amount");
+            totalAmount = tag.getLong(TOTAL_AMOUNT_ID);
             bufferAmount = tag.getLong(BUFFER_AMOUNT_ID);
             pendingAmount = tag.getLong(PENDING_AMOUNT_ID);
             knownAmount = tag.getLong(KNOWN_AMOUNT_ID);

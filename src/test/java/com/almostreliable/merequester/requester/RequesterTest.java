@@ -40,12 +40,14 @@ import appeng.api.networking.storage.IStorageService;
 import appeng.api.networking.ticking.ITickManager;
 import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.AEKeyType;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.crafting.CraftingPlan;
 import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.hooks.ticking.TickHandler;
+import appeng.me.service.StorageService;
 import appeng.me.service.helpers.NetworkCraftingProviders;
 import appeng.util.SettingsFrom;
 
@@ -281,6 +283,83 @@ class RequesterTest {
         host.tick();
         peer.tick();
         assertEquals(2, calculations);
+    }
+
+    @Test
+    void firstExportBeforeLazyInventoryRefreshCountsOnlyOnce() {
+        var storage = new StorageService();
+        when(grid.getStorageService()).thenReturn(storage);
+        when(key.getType()).thenReturn(mock(AEKeyType.class));
+        when(inventory.supportsKeyType(any())).thenReturn(true);
+        when(inventory.getChangeVersion()).thenReturn(-1L);
+        doAnswer(call -> {
+            call.getArgument(0, KeyCounter.class).addAll(stock);
+            return null;
+        }).when(inventory).getAvailableStacks(any());
+        when(inventory.insert(eq(key), eq(1L), eq(Actionable.MODULATE), any())).thenAnswer(call -> {
+            stock.add(key, 1);
+            return 1L;
+        });
+        storage.addGlobalStorageProvider(mounts -> mounts.mount(inventory));
+        var host = new Host();
+        host.getRequests().get(0).updateAmount(2);
+        host.getStorageManager().get(0).update(key, 1);
+        storage.onServerEndTick(null);
+        service.onServerStartTick();
+        host.tick();
+        assertEquals(1, stock.get(key));
+        assertEquals(1, calculations);
+        assertTrue(service.covered(key, 2));
+        assertFalse(service.covered(key, 3));
+    }
+
+    @Test
+    void channelLossReleasesLinksAndBufferedExportsWithoutUnlockingThem() {
+        var host = new Host();
+        var peer = new Host();
+        host.tick();
+        host.onMainNodeStateChanged(IGridNodeListener.State.CHANNEL);
+        assertTrue(service.covered(key, 1));
+        finish(1, null);
+        host.tick();
+        when(host.getMainNode().isActive()).thenReturn(false);
+        host.onMainNodeStateChanged(IGridNodeListener.State.CHANNEL);
+        assertTrue(host.isRequestLocked(0));
+        assertFalse(service.covered(key, 1));
+        peer.tick();
+        assertEquals(2, calculations);
+        service.removeNode(peer.node);
+
+        host.insertCraftedItems(link, key, 1, Actionable.MODULATE);
+        when(link.isDone()).thenReturn(true);
+        assertFalse(service.covered(key, 1));
+        when(host.getMainNode().isActive()).thenReturn(true);
+        host.onMainNodeStateChanged(IGridNodeListener.State.CHANNEL);
+        assertTrue(service.covered(key, 1));
+        assertFalse(service.covered(key, 2));
+        host.tick();
+        assertEquals(RequestStatus.EXPORT, host.getRequests().get(0).getClientStatus());
+        when(host.getMainNode().isActive()).thenReturn(false);
+        host.onMainNodeStateChanged(IGridNodeListener.State.CHANNEL);
+        assertTrue(host.isRequestLocked(0));
+        assertFalse(service.covered(key, 1));
+        when(host.getMainNode().isActive()).thenReturn(true);
+        host.onMainNodeStateChanged(IGridNodeListener.State.CHANNEL);
+        assertTrue(service.covered(key, 1));
+    }
+
+    @Test
+    void changedSettingsClearOldMissingStatusDuringCalculation() {
+        var host = new Host();
+        when(crafting.isCraftable(key)).thenReturn(false);
+        host.tick();
+        var request = host.getRequests().get(0);
+        assertEquals(RequestStatus.MISSING, request.getClientStatus());
+        request.updateAmount(2);
+        when(crafting.isCraftable(key)).thenReturn(true);
+        host.tick();
+        assertEquals(1, calculations);
+        assertEquals(RequestStatus.IDLE, request.getClientStatus());
     }
 
     @Test
@@ -589,6 +668,9 @@ class RequesterTest {
         assertEquals(RequestStatus.EXPORT, request.getClientStatus());
         assertTrue(restored.isActive());
         service.addNode(restored.node, null);
+        assertFalse(service.covered(key, 1));
+        when(restored.getMainNode().isActive()).thenReturn(true);
+        restored.onMainNodeStateChanged(IGridNodeListener.State.POWER);
         assertTrue(service.covered(key, 2));
         assertFalse(service.covered(key, 3));
     }

@@ -167,7 +167,8 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
     }
 
     void settingsChanged(int index) {
-        resetCalculation(index);
+        if (!isRequestLocked(index) && resetCalculation(index))
+            markForUpdate();
         wake();
         saveChanges();
     }
@@ -176,13 +177,11 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
         return requestStatus[slot].type().locksRequest();
     }
 
-    private void resetCalculation(int slot) {
-        if (requestStatus[slot] instanceof PlanState plan) {
+    private boolean resetCalculation(int slot) {
+        if (requestStatus[slot] instanceof PlanState plan)
             plan.cancel();
-            storageManager.release(slot);
-        }
-        if (!isRequestLocked(slot))
-            requestStatus[slot] = StatusState.IDLE;
+        storageManager.release(slot);
+        return updateRequestStatus(slot, StatusState.IDLE);
     }
 
     public RequesterService getRequesterService() {
@@ -195,7 +194,12 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
     }
 
     private void restoreReservations() {
+        if (requesterService == null || !getMainNode().isActive())
+            return;
         for (int i = 0; i < requestStatus.length; i++) {
+            // A channel notification need not change active state. Keep pending calculations reserved.
+            if (requestStatus[i] instanceof PlanState)
+                continue;
             var storage = storageManager.get(i);
             var request = requests.get(i);
             if (requestStatus[i] instanceof LinkState && request.getKey() != null) {
@@ -208,9 +212,21 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
         }
     }
 
+    private void suspendRequests() {
+        // Offline machines keep their links and buffers locked, but cannot supply the grid.
+        boolean displayChanged = false;
+        for (int i = 0; i < requestStatus.length; i++) {
+            if (isRequestLocked(i))
+                storageManager.release(i);
+            else
+                displayChanged |= resetCalculation(i);
+        }
+        if (displayChanged)
+            markForUpdate();
+    }
+
     void leaveGrid() {
-        for (int i = 0; i < requestStatus.length; i++)
-            resetCalculation(i);
+        suspendRequests();
         storageManager.detach();
         requesterService = null;
         grantedTick = -1;
@@ -220,10 +236,10 @@ public class RequesterBlockEntity extends AENetworkBlockEntity
     @Override
     public void onMainNodeStateChanged(IGridNodeListener.State reason) {
         if (getMainNode().isActive()) {
+            restoreReservations();
             wake();
         } else {
-            for (int i = 0; i < requestStatus.length; i++)
-                resetCalculation(i);
+            suspendRequests();
         }
     }
 

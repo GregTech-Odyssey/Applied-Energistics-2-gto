@@ -19,9 +19,13 @@ public class ExportState implements StatusState {
         }
 
         var key = storageManager.getKey();
+        var grid = host.getMainNodeGrid();
+        var storage = grid.getStorageService();
+        // Freeze the lazy inventory snapshot before adding this tick's exports to the grid ledger.
+        storage.getCachedInventory();
         var inserted = StorageHelper.poweredInsert(
-                host.getMainNodeGrid().getEnergyService(),
-                host.getMainNodeGrid().getStorageService().getInventory(),
+                grid.getEnergyService(),
+                storage.getInventory(),
                 key,
                 storageManager.getBufferAmount(),
                 host.getActionSource(),
