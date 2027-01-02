@@ -162,7 +162,7 @@ public class CraftingService implements ICraftingService, IGridServiceProvider {
 
             // Notify watchers about items no longer being crafted, but only if there can be changes and there are
             // watchers
-            if (!interests.isEmpty() && !(previouslyCrafting.isEmpty() && currentlyCrafting.isEmpty())) {
+            if (!interestManager.isEmpty() && !(previouslyCrafting.isEmpty() && currentlyCrafting.isEmpty())) {
                 var changed = new AEKeySet<AEKey>();
                 changed.addAll(Sets.difference(previouslyCrafting, currentlyCrafting));
                 changed.addAll(Sets.difference(currentlyCrafting, previouslyCrafting));

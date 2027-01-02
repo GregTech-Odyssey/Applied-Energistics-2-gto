@@ -22,7 +22,9 @@ import appeng.api.networking.storage.IStorageService;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeySet;
 import appeng.api.stacks.GenericStack;
+import appeng.crafting.execution.CraftingCpuLogic;
 import appeng.hooks.ticking.TickHandler;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
 
 class CraftingServiceTest {
     private final long initialTick = TickHandler.INSTANCE.tickCounter;
@@ -45,6 +47,28 @@ class CraftingServiceTest {
     @AfterEach
     void restoreTick() {
         TickHandler.INSTANCE.tickCounter = initialTick;
+    }
+
+    @Test
+    void watchAllReceivesRequestChangesWithoutKeySubscriptions() {
+        watch(watcher);
+        var cpu = mock(CraftingCPUCluster.class);
+        var logic = mock(CraftingCpuLogic.class);
+        cpu.craftingLogic = logic;
+        service.craftingCPUClusters.add(cpu);
+        when(logic.getLastModifiedOnTick()).thenReturn(TickHandler.INSTANCE.tickCounter);
+        doAnswer(call -> {
+            call.<AEKeySet<AEKey>>getArgument(0).add(key);
+            return null;
+        }).when(logic).getAllWaitingFor(any());
+
+        service.onServerEndTick(null);
+        verify(watcher).onRequestChange(key);
+        nextTick();
+        service.craftingCPUClusters.clear();
+        service.onServerEndTick(null);
+        verify(watcher, times(2)).onRequestChange(key);
+        verifyNoMoreInteractions(watcher);
     }
 
     @Test
