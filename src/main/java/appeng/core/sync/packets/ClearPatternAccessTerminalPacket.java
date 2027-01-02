@@ -2,13 +2,11 @@ package appeng.core.sync.packets;
 
 import io.netty.buffer.Unpooled;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
-import appeng.client.gui.me.patternaccess.PatternAccessTermScreen;
 import appeng.core.sync.BasePacket;
 
 /**
@@ -16,21 +14,31 @@ import appeng.core.sync.BasePacket;
  */
 public class ClearPatternAccessTerminalPacket extends BasePacket {
 
+    private final boolean supportsRevisions;
+
     public ClearPatternAccessTerminalPacket(FriendlyByteBuf stream) {
+        supportsRevisions = stream.isReadable() && stream.readBoolean();
     }
 
     // api
     public ClearPatternAccessTerminalPacket() {
+        this(false);
+    }
+
+    public ClearPatternAccessTerminalPacket(boolean supportsRevisions) {
+        this.supportsRevisions = supportsRevisions;
         FriendlyByteBuf data = new FriendlyByteBuf(Unpooled.buffer(16));
         data.writeInt(this.getPacketID());
+        data.writeBoolean(supportsRevisions);
         this.configureWrite(data);
     }
 
     @Override
     @OnlyIn(Dist.CLIENT)
     public void clientPacketData(Player player) {
-        if (Minecraft.getInstance().screen instanceof PatternAccessTermScreen<?> patternAccessTerminal) {
-            patternAccessTerminal.clear();
+        var patternAccessTerminal = PatternAccessTerminalPacket.currentTerminal();
+        if (patternAccessTerminal != null) {
+            patternAccessTerminal.clear(supportsRevisions);
         }
     }
 }

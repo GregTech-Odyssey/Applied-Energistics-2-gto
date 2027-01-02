@@ -2,6 +2,8 @@ package appeng.helpers.patternprovider;
 
 import org.jetbrains.annotations.Nullable;
 
+import net.minecraft.world.item.ItemStack;
+
 import appeng.api.implementations.blockentities.PatternContainerGroup;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
@@ -29,6 +31,23 @@ public interface PatternContainer {
      * @return The inventory to store patterns in.
      */
     InternalInventory getTerminalPatternInventory();
+
+    /** Pattern slots with irreversible callbacks stage a batch until every inventory has accepted its changes. */
+    interface BatchInventory extends InternalInventory {
+        boolean requiresDistinctOutputs();
+
+        /** Advance this revision whenever any write path changes the visible slot contents. */
+        long getRevision();
+
+        /**
+         * Replace the slot immediately without invoking irreversible callbacks. The terminal may call this again to
+         * restore the previous contents. A fully rolled back slot receives no commit.
+         */
+        void stagePattern(int slot, ItemStack stack);
+
+        /** Publish the final change once all slots have been staged, including changes that survived rollback. */
+        void commitPattern(int slot);
+    }
 
     /**
      * Order for sorting providers in the terminal. Providers are sorted in ascending order.

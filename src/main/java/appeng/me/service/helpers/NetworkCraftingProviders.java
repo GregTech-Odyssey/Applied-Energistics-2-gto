@@ -4,13 +4,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterators;
 
 import org.jetbrains.annotations.Nullable;
@@ -30,6 +30,7 @@ import appeng.api.storage.AEKeyFilter;
 import appeng.hooks.ticking.TickHandler;
 
 import com.gto.fastcollection.fastutil.O2OOpenCacheHashMap;
+import com.gto.fastcollection.fastutil.OpenCacheHashSet;
 
 /**
  * Keeps track of the crafting patterns in the network, and related information.
@@ -135,7 +136,7 @@ public class NetworkCraftingProviders {
     public Collection<IPatternDetails> getCraftingFor(AEKey whatToCraft) {
         var patterns = this.craftableItems.get(whatToCraft);
         if (patterns != null) {
-            return patterns.getSortedPatterns(); // The result of Stream.toList() is already unmodifiable
+            return patterns.getSortedPatterns();
         }
         return Collections.emptyList();
     }
@@ -217,8 +218,7 @@ public class NetworkCraftingProviders {
                 if (patternsForKey.patterns.isEmpty() && !methods.emitableItems.containsKey(primaryOutput.what())) {
                     methods.toggleCraftable(primaryOutput.what(), patterns.size());
                 }
-                patternsForKey.patterns.add(new PatternInfo(pattern, this));
-                patternsForKey.needsSorting = true;
+                patternsForKey.add(new PatternInfo(pattern, this));
 
                 // pattern -> method (for execution)
                 methods.craftingMethods.computeIfAbsent(pattern, d -> new CraftingProviderList()).add(provider);
@@ -238,7 +238,7 @@ public class NetworkCraftingProviders {
                 var primaryOutput = pattern.getPrimaryOutput();
 
                 methods.craftableItems.computeIfPresent(primaryOutput.what(), (key, patternsForKey) -> {
-                    patternsForKey.patterns.remove(new PatternInfo(pattern, this));
+                    patternsForKey.remove(new PatternInfo(pattern, this));
                     if (patternsForKey.patterns.isEmpty()) {
                         if (!methods.emitableItems.containsKey(key)) {
                             methods.toggleCraftable(key, patterns.size());
@@ -247,8 +247,6 @@ public class NetworkCraftingProviders {
                         return null;
                     }
                     methods.craftableItemsList.remove(key, 1);
-                    patternsForKey.sortedPatterns = Collections.emptyList();
-                    patternsForKey.needsSorting = true;
                     return patternsForKey;
                 });
 
@@ -266,24 +264,51 @@ public class NetworkCraftingProviders {
     }
 
     private static class PatternsForKey {
-        private final Set<PatternInfo> patterns = new HashSet<>();
-        private List<IPatternDetails> sortedPatterns = Collections.emptyList();
-        private boolean needsSorting = false;
+        private static final Comparator<PatternInfo> PRIORITY_DESC = (a, b) -> Integer.compare(b.state.priority,
+                a.state.priority);
 
-        private void sortPatterns() {
-            sortedPatterns = patterns.stream()
-                    .sorted(Comparator.comparingInt((PatternInfo pi) -> pi.state.priority).reversed())
-                    .map(PatternInfo::pattern)
-                    .distinct()
-                    .toList();
-            needsSorting = false;
+        private final OpenCacheHashSet<PatternInfo> patterns = new OpenCacheHashSet<>();
+        private volatile List<IPatternDetails> sortedPatterns = Collections.emptyList();
+
+        private synchronized void add(PatternInfo info) {
+            if (patterns.add(info)) {
+                sortedPatterns = null;
+            }
+        }
+
+        private synchronized void remove(PatternInfo info) {
+            if (patterns.remove(info)) {
+                sortedPatterns = null;
+            }
+        }
+
+        private synchronized List<IPatternDetails> rebuildSortedPatterns() {
+            if (sortedPatterns != null) {
+                return sortedPatterns;
+            }
+            int size = patterns.size();
+            if (size == 0) {
+                return sortedPatterns = Collections.emptyList();
+            }
+            if (size == 1) {
+                return sortedPatterns = List.of(patterns.iterator().next().pattern);
+            }
+            var sorted = new ObjectArrayList<PatternInfo>(patterns);
+            sorted.sort(PRIORITY_DESC);
+            var seen = new OpenCacheHashSet<IPatternDetails>(sorted.size());
+            var result = ImmutableList.<IPatternDetails>builderWithExpectedSize(sorted.size());
+            for (int i = 0; i < sorted.size(); i++) {
+                var pattern = sorted.get(i).pattern;
+                if (seen.add(pattern)) {
+                    result.add(pattern);
+                }
+            }
+            return sortedPatterns = result.build();
         }
 
         private List<IPatternDetails> getSortedPatterns() {
-            if (needsSorting) {
-                sortPatterns();
-            }
-            return sortedPatterns;
+            var snapshot = sortedPatterns;
+            return snapshot != null ? snapshot : rebuildSortedPatterns();
         }
     }
 
